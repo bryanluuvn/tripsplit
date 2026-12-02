@@ -389,6 +389,18 @@
   }
   .icon-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
   .icon-btn:active { transform: scale(0.92); }
+  .avatar-btn {
+    width: 36px; height: 36px; border-radius: 50%; border: none; padding: 0; cursor: pointer;
+    background: var(--accent); color: #fff; font-size: 14px; font-weight: 700; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    box-shadow: var(--shadow-card); transition: transform 0.12s ease;
+  }
+  .avatar-btn:active { transform: scale(0.92); }
+  .avatar-lg {
+    width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
+    background: var(--accent); color: #fff; font-size: 18px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
 
   .lang-toggle-btn {
     font-size: 11px !important;
@@ -500,9 +512,7 @@
       <h1>TripSplit</h1>
     </div>
     <div class="row" style="gap:6px;">
-      <button class="icon-btn" id="switchWorkspaceBtn" onclick="window.app.switchWorkspace()" aria-label="Switch workspace / Đổi workspace" title="Switch workspace / Đổi workspace">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10.5V20h12v-9.5"/></svg>
-      </button>
+      <button class="avatar-btn" id="switchWorkspaceBtn" onclick="window.app.switchWorkspace()" aria-label="User / Người dùng" title="User / Người dùng"><span id="wsAvatarInitial">?</span></button>
       <button class="icon-btn" id="shareBtn" onclick="window.app.openShare()" aria-label="Share" title="Share">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.3"/><circle cx="17.5" cy="5.5" r="2.3"/><circle cx="17.5" cy="18.5" r="2.3"/><path d="M8.1 10.8l7.3-4.2"/><path d="M8.1 13.2l7.3 4.2"/></svg>
       </button>
@@ -844,6 +854,15 @@ const APP_TRANSLATIONS = {
     trip_qr_hint: 'Hiện trên ảnh tổng kết để mọi người quét chuyển khoản.',
     view_qr_btn: 'Xem QR',
     trip_qr_missing: 'Trip này chưa có QR thanh toán.',
+    account_title: 'Người dùng',
+    account_current: 'Đang dùng',
+    account_switch_label: 'Đổi sang hoặc tạo người dùng khác',
+    account_switch_placeholder: 'Nhập tên, vd: phong-2026',
+    account_switch_btn: 'Chuyển',
+    account_switch_hint: 'Tên chưa có sẽ được tạo mới.',
+    account_switch_busy: 'Còn thay đổi chưa đồng bộ, đợi xong rồi đổi nhé',
+    account_switched: 'Đã chuyển sang',
+    account_created: 'Đã tạo người dùng',
     activity_log_title: 'Lịch sử',
     activity_log_empty: 'Chưa có hoạt động nào',
     act_created_trip: 'Tạo chuyến',
@@ -1165,6 +1184,15 @@ const APP_TRANSLATIONS = {
     trip_qr_hint: 'Shown on the summary image so others can scan to pay.',
     view_qr_btn: 'View QR',
     trip_qr_missing: 'This trip has no payment QR set.',
+    account_title: 'User',
+    account_current: 'Current',
+    account_switch_label: 'Switch to or create another user',
+    account_switch_placeholder: 'Enter a name, e.g. phong-2026',
+    account_switch_btn: 'Switch',
+    account_switch_hint: "A name that doesn't exist yet will be created.",
+    account_switch_busy: 'Some changes are still syncing, try again in a moment',
+    account_switched: 'Switched to',
+    account_created: 'Created user',
     activity_log_title: 'History',
     activity_log_empty: 'No activity yet',
     act_created_trip: 'Created trip',
@@ -3467,6 +3495,8 @@ function render() {
   // được phép share tiếp trip hiện tại cho người khác.
   const switchWorkspaceBtn = document.getElementById('switchWorkspaceBtn');
   if (switchWorkspaceBtn) switchWorkspaceBtn.style.display = TRIP_LOCKED_ID ? 'none' : '';
+  const wsAvatarInitial = document.getElementById('wsAvatarInitial');
+  if (wsAvatarInitial) wsAvatarInitial.textContent = workspaceInitial(WORKSPACE_ID);
 
   if (!API_URL || API_URL === 'PASTE_YOUR_GOOGLE_APPS_SCRIPT_URL_HERE') {
     app.innerHTML = `<div class="setup-banner">
@@ -4937,6 +4967,30 @@ function renderModal() {
     </div>`;
   }
 
+  if (modal === 'accountSwitch') {
+    overlay.innerHTML = `<div class="modal" style="max-width:360px;">
+      <div class="row" style="justify-content:space-between; align-items:flex-start; margin-bottom:14px;">
+        <h2 style="margin:0;">${t('account_title')}</h2>
+        <button class="icon-btn" onclick="window.app.closeModal()" aria-label="${t('aria_close')}">✕</button>
+      </div>
+      <div class="row" style="gap:12px; flex-wrap:nowrap; margin-bottom:16px;">
+        <div class="avatar-lg">${escapeHtml(workspaceInitial(WORKSPACE_ID))}</div>
+        <div style="min-width:0;">
+          <div style="font-size:11px; color:var(--text-muted); font-weight:600; text-transform:uppercase; letter-spacing:0.08em;">${t('account_current')}</div>
+          <div style="font-size:16px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(WORKSPACE_ID)}</div>
+        </div>
+      </div>
+      <div class="field">
+        <label>${t('account_switch_label')}</label>
+        <input id="accountSwitchInput" placeholder="${t('account_switch_placeholder')}" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <div style="font-size:11.5px; color:var(--text-muted); margin-top:6px;">${t('account_switch_hint')}</div>
+      </div>
+      <div class="row" style="justify-content:flex-end;">
+        <button class="primary" id="accountSwitchBtn" onclick="window.app.confirmAccountSwitch()">${t('account_switch_btn')}</button>
+      </div>
+    </div>`;
+  }
+
   if (modal === 'viewTripQR') {
     overlay.innerHTML = `<div class="modal" style="max-width:340px; text-align:center;">
       <div class="row" style="justify-content:space-between; align-items:flex-start; margin-bottom:14px;">
@@ -5099,6 +5153,14 @@ function renderModal() {
 
   document.body.appendChild(overlay);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) window.app.closeModal(); });
+
+  if (modal === 'accountSwitch') {
+    const accInp = document.getElementById('accountSwitchInput');
+    if (accInp) {
+      accInp.addEventListener('keydown', e => { if (e.key === 'Enter') window.app.confirmAccountSwitch(); });
+      accInp.focus();
+    }
+  }
 
   if (modal === 'newTrip') {
     const inp = document.getElementById('newTripInput');
@@ -5734,16 +5796,51 @@ window.app = {
     }
   },
 
+  // Mở modal người dùng: hiện người dùng hiện tại + ô nhập tên để chuyển/tạo mới.
+  // Cố ý KHÔNG liệt kê các người dùng khác - truy cập chỉ dựa trên tên, nên liệt kê
+  // sẽ lộ tên (và dữ liệu) của người khác cho bất kỳ ai mở app.
   switchWorkspace() {
-    if (!confirm(appLang === 'vi' ? 'Bạn chắc muốn đổi workspace? Dữ liệu hiện tại sẽ không bị xóa.' : 'Are you sure you want to switch workspace? Current data will not be deleted.')) {
+    if (TRIP_LOCKED_ID) return;
+    modal = 'accountSwitch';
+    render();
+  },
+
+  async confirmAccountSwitch() {
+    const input = document.getElementById('accountSwitchInput');
+    const name = input ? input.value.trim() : '';
+    if (!name) { showToast(t('workspace_required')); return; }
+    if (!/^[a-zA-Z0-9_-]+$/.test(name)) { showToast(t('workspace_invalid')); return; }
+    if (name === WORKSPACE_ID) { modal = null; render(); return; }
+    // Thao tác chưa đồng bộ chỉ lưu payload, workspace được gắn lúc gửi (apiPost) -
+    // đổi người dùng lúc này sẽ gửi nhầm thao tác của người cũ sang người mới.
+    if (pendingOps.length > 0 || requestQueue.length > 0) { showToast(t('account_switch_busy')); return; }
+
+    const btn = document.getElementById('accountSwitchBtn');
+    if (btn) btn.disabled = true;
+    const previous = WORKSPACE_ID;
+    let existed = false;
+    try {
+      WORKSPACE_ID = name; // tạm gán để apiPost kiểm tra đúng workspace mới
+      // Gọi hàm gửi gốc (không qua hàng đợi offline): mất mạng phải báo lỗi và ở lại
+      // người dùng cũ, không được "giả thành công" rồi chuyển sang tên chưa kiểm tra.
+      const result = await originalApiPost({ action: 'checkWorkspaceExists' });
+      existed = !!(result && result.exists);
+    } catch (err) {
+      WORKSPACE_ID = previous;
+      if (btn) btn.disabled = false;
+      showToast(t('connect_error') + err.message);
       return;
     }
-    // Clear current workspace
-    WORKSPACE_ID = null;
-    activeTripId = null;
-    localStorage.removeItem(WORKSPACE_STORAGE_KEY);
-    // Show workspace setup screen
-    renderWorkspaceSetup();
+    // Xóa sạch dữ liệu của người dùng cũ trong bộ nhớ trước khi nạp người dùng mới
+    rawTrips = []; rawExpenses = []; rawActivityLog = [];
+    activeTripId = null; lastRealTripId = null;
+    expenseFilter = { person: '', splitMember: '', category: '', dateFrom: '', dateTo: '', datePreset: 'all' };
+    expensePage = 1;
+    isLoading = true;
+    modal = null;
+    startApp(name);
+    render();
+    showToast(`${existed ? t('account_switched') : t('account_created')} ${name}`);
   },
 
   openMemberDetail(memberName) {
@@ -6262,6 +6359,12 @@ function startTripShareApp(token) {
   });
 
   startPolling();
+}
+
+// Chữ cái đầu của tên người dùng (workspace) để làm avatar - viết hoa, bỏ ký tự đặc biệt đầu tên.
+function workspaceInitial(name) {
+  const m = String(name || '').match(/[A-Za-z0-9]/);
+  return m ? m[0].toUpperCase() : '?';
 }
 
 function startApp(workspaceId) {
