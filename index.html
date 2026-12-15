@@ -2324,6 +2324,12 @@ async function apiPost(payload) {
     throw err;
   }
   const json = await res.json();
+  if (json.ok === false && json.retry) {
+    // Server đang bận (khóa ghi) - tạm thời, phải thử lại chứ KHÔNG được coi là bị từ chối.
+    const err = new Error(json.error || 'server_busy');
+    err.isNetworkError = true;
+    throw err;
+  }
   if (json.ok === false) {
     // Backend ĐÃ NHẬN được request và chủ động từ chối (dữ liệu không hợp lệ,
     // trip không tồn tại...) - thử lại với NGUYÊN request này sẽ luôn lỗi y hệt,
@@ -2337,6 +2343,7 @@ async function apiPost(payload) {
 
 // ===== OFFLINE SUPPORT =====
 let pendingOps = [];
+let dataMutationSeq = 0; // tăng mỗi khi người dùng thay đổi dữ liệu cục bộ (xem apiGet/refreshData)
 const DB_NAME = 'TripSplitOfflineDB';
 const STORE_NAME = 'workspace_data';
 const PENDING_OPS_STORE = 'pending_ops';
@@ -2440,9 +2447,13 @@ async function loadOffline() {
 // Modified apiGet with offline fallback
 const originalApiGet = apiGet;
 apiGet = async function() {
+  const seqAtStart = dataMutationSeq;
   try {
     const data = await originalApiGet();
-    // Save to offline storage for later use
+    // Dữ liệu server tải về có thể CŨ hơn state cục bộ nếu trong lúc chờ người dùng
+    // vừa thêm/sửa record hoặc còn thao tác chưa gửi xong. Khi đó KHÔNG ghi đè cache
+    // offline và đánh dấu __stale để refreshData bỏ qua (lần refresh sau sẽ đồng bộ đúng).
+    if (dataMutationSeq !== seqAtStart || hasUnsyncedWork()) return { ...data, __stale: true };
     await saveOffline(data.trips || [], data.expenses || [], data.activityLog || []);
     return data;
   } catch (err) {
@@ -2455,15 +2466,38 @@ apiGet = async function() {
 
 // Modified apiPost with pending ops queue
 const originalApiPost = apiPost;
+let inflightOpKey = null; // op đang gửi dở (đã ghi trước vào pendingOps) - syncPendingOps không gửi trùng
 apiPost = async function(payload) {
+  const key = JSON.stringify(payload);
+  // Còn thao tác cũ chưa gửi được (đang offline/lỗi mạng): thao tác mới phải xếp
+  // SAU chúng, không được gửi vượt lên (vd sửa 1 record trước khi record đó được thêm).
+  if (pendingOps.length > 0 && !pendingOps.some(op => JSON.stringify(op) === key)) {
+    pendingOps.push(payload);
+    await savePendingOpsToDB();
+    setSyncDot('error');
+    scheduleSyncRetry();
+    return { ok: true };
+  }
+  // Ghi trước (write-ahead) vào IndexedDB TRƯỚC khi gửi: nếu app bị tắt/đóng băng
+  // giữa chừng (khóa màn hình, chuyển app...), lần mở sau vẫn gửi lại được thay vì mất record.
+  if (!pendingOps.some(op => JSON.stringify(op) === key)) {
+    pendingOps.push(payload);
+    await savePendingOpsToDB();
+  }
+  inflightOpKey = key;
   try {
     const result = await originalApiPost(payload);
-    // Success: remove this op from pending queue if it was there
-    const hadPending = pendingOps.some(op => JSON.stringify(op) === JSON.stringify(payload));
-    pendingOps = pendingOps.filter(op => JSON.stringify(op) !== JSON.stringify(payload));
-    if (hadPending) await savePendingOpsToDB();
+    // Success: remove this op from pending queue
+    pendingOps = pendingOps.filter(op => JSON.stringify(op) !== key);
+    await savePendingOpsToDB();
+    inflightOpKey = null;
     return result;
   } catch (err) {
+    inflightOpKey = null;
+    if (err.isValidationError) {
+      pendingOps = pendingOps.filter(op => JSON.stringify(op) !== key);
+      await savePendingOpsToDB();
+    }
     if (err.isValidationError) {
       // Backend đã từ chối rõ ràng (dữ liệu không hợp lệ) - thử lại vô ích, cứ
       // để lỗi bay lên cho processQueue() tự rollback + báo lỗi thật cho người
@@ -2535,6 +2569,7 @@ async function syncPendingOps() {
     let hadFailure = false;
     
     for (const op of opsToSync) {
+      if (inflightOpKey && JSON.stringify(op) === inflightOpKey) continue; // đang được gửi bởi hàng đợi chính
       try {
         await originalApiPost(op);
         pendingOps = pendingOps.filter(o => JSON.stringify(o) !== JSON.stringify(op));
@@ -2843,6 +2878,13 @@ async function refreshData(showSpinner) {
   if (showSpinner) setSyncDot('loading');
   try {
     const data = await apiGet();
+    if (data.__stale) {
+      // Server trả về dữ liệu cũ hơn thao tác vừa làm: giữ nguyên state cục bộ,
+      // lần refresh sau khi hàng đợi trống sẽ đồng bộ lại.
+      isLoading = false;
+      render();
+      return;
+    }
     rawTrips = data.trips || [];
     rawExpenses = data.expenses || [];
     rawActivityLog = data.activityLog || [];
@@ -4257,34 +4299,31 @@ function render() {
 // 1 lần để lấy đúng dữ liệu thật từ Sheet — không refresh liên tục giữa chừng.
 const requestQueue = [];
 let queueProcessing = false;
+function hasUnsyncedWork() { return queueProcessing || requestQueue.length > 0 || pendingOps.length > 0; }
 
 async function processQueue() {
   if (queueProcessing) return;
   queueProcessing = true;
+  let firstError = null;
 
   while (requestQueue.length > 0) {
-    const { sendRequest, snapshotTrips, snapshotExpenses } = requestQueue.shift();
+    const { sendRequest } = requestQueue.shift();
     try {
       await sendRequest();
       setSyncDot('ok');
     } catch (err) {
-      // Lỗi: hoàn tác về snapshot của request này (gần nhất với state thật lúc đó)
-      rawTrips = snapshotTrips;
-      rawExpenses = snapshotExpenses;
-      // Update offline storage with rolled-back data
-      await saveOffline(rawTrips, rawExpenses);
-      // Xóa sạch queue còn lại vì state đã bị hoàn tác, các request sau không còn hợp lệ
-      requestQueue.length = 0;
-      showToast(t('sync_undo_error_prefix') + ' ' + err.message);
+      // Server từ chối rõ ràng đúng request này. KHÔNG hoàn tác/xóa cả hàng đợi như
+      // trước (làm mất luôn các record thêm liền sau đó dù chúng hợp lệ) - chỉ ghi
+      // nhận lỗi, tiếp tục gửi các request còn lại; dữ liệu thật từ server (refreshData
+      // bên dưới) sẽ tự loại bỏ record bị từ chối khỏi màn hình.
+      if (!firstError) firstError = err;
       setSyncDot('error');
-      render();
-      break;
     }
   }
 
   queueProcessing = false;
-  // Chỉ refresh 1 lần sau khi toàn bộ queue trống — không refresh giữa chừng
-  // để tránh cắt ngang thao tác đang dở.
+  if (firstError) showToast(t('sync_undo_error_prefix') + ' ' + firstError.message);
+  // Chỉ refresh 1 lần sau khi toàn bộ queue trống
   if (requestQueue.length === 0) refreshData(false);
 }
 
@@ -4300,6 +4339,7 @@ function deepClone(obj) {
 }
 
 async function withSaving(applyLocal, sendRequest) {
+  dataMutationSeq++; // đánh dấu có thay đổi cục bộ: refresh đang chạy dở sẽ bị coi là cũ
   // Chụp snapshot TRƯỚC khi applyLocal (để có thể hoàn tác đúng về trạng thái này nếu lỗi)
   const snapshotTrips = deepClone(rawTrips);
   const snapshotExpenses = deepClone(rawExpenses);
