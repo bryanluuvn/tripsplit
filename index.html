@@ -1659,7 +1659,13 @@ async function fetchTripQRDataUrl(tripId, sourceUrl) {
   return null;
 }
 
-async function generateSummaryImage(trip, expenses, balances, settlements, cashFundRemaining, optimizedSettlements) {
+async function generateSummaryImage(trip, expenses, balances, settlements, cashFundRemaining, optimizedSettlements, opts) {
+  opts = opts || {};
+  // Phần thống kê (tổng chi, biểu đồ loại, bảng tổng quan) dùng dữ liệu đã lọc nếu có;
+  // settlement/quỹ chung/QR giữ nguyên theo toàn bộ chuyến đi.
+  const statExpenses = opts.viewExpenses || expenses;
+  const overviewBalances = opts.viewBalances || balances;
+  const filterLabel = opts.filterLabel || '';
   const W = 600;
   const PAD = 36;
   // Ưu tiên bản cache local (đã lưu ĐÚNG lúc upload trên máy này, nét tuyệt
@@ -1680,14 +1686,15 @@ async function generateSummaryImage(trip, expenses, balances, settlements, cashF
   const showOptimized = Array.isArray(optimizedSettlements) && optimizedSettlements.length > 0 && optimizedSettlements.length < settlements.length;
 
   // Tính thêm paid và usage để vẽ bảng đầy đủ 4 cột
-  const paid = computePaid(trip.members, expenses);
-  const usage = computeUsage(trip.members, expenses);
-  const settlementsNet = computeSettlementsNet(trip.members, expenses);
+  const paid = computePaid(trip.members, statExpenses);
+  const usage = computeUsage(trip.members, statExpenses);
+  const settlementsNet = computeSettlementsNet(trip.members, statExpenses);
 
   // --- Bước 1: đo trước chiều cao cần thiết bằng cách render thử trên canvas tạm ---
-  const { rows: catRows, grandTotal } = computeCategoryTotals(expenses);
+  const { rows: catRows, grandTotal } = computeCategoryTotals(statExpenses);
   // Header (logo 50) + tên trip (22+8+28) + tổng chi (26+36)
   let estHeight = PAD + 50 + 22 + 8 + 28 + 26 + 36;
+  if (filterLabel) estHeight += 40; // 2 dòng ghi chú bộ lọc dưới tên trip
   if (catRows.length > 0) {
     const donutBlockHeight = Math.max(108, catRows.length * 26 + 8);
     estHeight += donutBlockHeight + 28;
@@ -1739,6 +1746,23 @@ async function generateSummaryImage(trip, expenses, balances, settlements, cashF
   ctx.textBaseline = 'alphabetic';
   ctx.fillText(trip.name, PAD, y);
   y += 8;
+  if (filterLabel) {
+    // Ghi rõ ảnh đang xuất theo bộ lọc nào (cắt bớt nếu quá dài) + lưu ý công nợ tính toàn bộ
+    const fit = (txt, maxW) => {
+      let out = txt;
+      while (out.length > 1 && ctx.measureText(out).width > maxW) out = out.slice(0, -2);
+      return out === txt ? txt : out.trimEnd() + '…';
+    };
+    ctx.font = '600 12px -apple-system, sans-serif';
+    ctx.fillStyle = '#4A6CF7';
+    y += 18;
+    ctx.fillText(fit('▾ ' + filterLabel, W - PAD * 2), PAD, y);
+    ctx.font = '500 11px -apple-system, sans-serif';
+    ctx.fillStyle = '#9295B0';
+    y += 20;
+    ctx.fillText(fit(appLang === 'vi' ? 'Công nợ cần thanh toán luôn tính trên toàn bộ chuyến đi' : 'Settlement is always calculated on the whole trip', W - PAD * 2), PAD, y);
+    y += 2;
+  }
   ctx.strokeStyle = '#E3E5F2';
   ctx.lineWidth = 1;
   ctx.beginPath(); ctx.moveTo(PAD, y); ctx.lineTo(W - PAD, y); ctx.stroke();
@@ -1824,7 +1848,7 @@ async function generateSummaryImage(trip, expenses, balances, settlements, cashF
   y += 18;
 
   trip.members.forEach(m => {
-    const bal = roundCurrency(balances[m] || 0, trip.homeCurrency);
+    const bal = roundCurrency(overviewBalances[m] || 0, trip.homeCurrency);
     const TH = settleThreshold(trip.homeCurrency);
     const isPos = bal > TH, isNeg = bal < -TH;
     // Quy ước: "+" là đã NHẬN thanh toán, "-" là đã TRẢ thanh toán - ngược dấu
@@ -2684,6 +2708,38 @@ function filterExpensesForView(expenses) {
   });
 }
 
+// ===== Xuất tổng kết THEO BỘ LỌC đang chọn =====
+// Ảnh/CSV/Sheets/Copy dùng đúng dữ liệu đang hiển thị: chi tiêu, biểu đồ loại và bảng
+// tổng quan tính trên phần ĐÃ LỌC. Công nợ (settlement), quỹ chung và QR vẫn tính trên
+// TOÀN BỘ chuyến đi để không gợi ý chuyển tiền sai từ dữ liệu bị lọc thiếu.
+function isExpenseFilterActive() {
+  const f = expenseFilter;
+  return !!(f.person || f.splitMember || f.category || f.dateFrom || f.dateTo);
+}
+function describeExpenseFilter() {
+  const vi = appLang === 'vi';
+  const f = expenseFilter;
+  const parts = [];
+  if (f.person) parts.push((vi ? 'Người trả: ' : 'Paid by: ') + f.person);
+  if (f.splitMember) parts.push((vi ? 'Chia cho: ' : 'Split with: ') + f.splitMember);
+  if (f.category) {
+    const cat = CATEGORIES.find(c => (c.id || '__none__') === f.category);
+    parts.push((vi ? 'Loại: ' : 'Category: ') + (cat ? categoryLabel(cat.id) : f.category));
+  }
+  if (f.dateFrom || f.dateTo) {
+    const range = (f.dateFrom && f.dateTo) ? `${f.dateFrom} → ${f.dateTo}` : (f.dateFrom ? (vi ? 'từ ' : 'from ') + f.dateFrom : (vi ? 'đến ' : 'to ') + f.dateTo);
+    parts.push((vi ? 'Thời gian: ' : 'Date: ') + range);
+  }
+  return parts.join(' · ');
+}
+function getTripExportScope(trip, allExpenses) {
+  const all = allExpenses || getExpensesForTrip(trip);
+  const active = isExpenseFilterActive();
+  const view = active ? filterExpensesForView(all) : all;
+  const { peopleBalances } = splitCashFundBalance(computeBalances(trip.members, view));
+  return { all, view, active, label: active ? describeExpenseFilter() : '', viewBalances: peopleBalances };
+}
+
 // Trả về ngày hôm nay theo local time dạng YYYY-MM-DD (dùng cho preset lọc)
 function todayISO() {
   const d = new Date();
@@ -3085,12 +3141,14 @@ function initTripDragSort() {
 // Dựng mảng "rows" (2D array) cho 1 trip - dùng chung cho cả export CSV và
 // export Google Sheets, để không phải viết trùng logic 2 lần (tránh lệch nhau).
 function buildTripExportRows(trip) {
-  const expenses = getExpensesForTrip(trip);
-  const rawBalances = computeBalances(trip.members, expenses);
-  const { peopleBalances } = splitCashFundBalance(rawBalances);
-  const hasCashFund = expenses.some(e => e.category === CATEGORY_FUND || e.paidBy === CASH_FUND_NAME);
-  const cashFundRemaining = computeCashFundRemaining(expenses);
-  const settlements = simplifyDebts(peopleBalances, trip.homeCurrency);
+  // Danh sách chi tiêu + bảng tổng quan theo BỘ LỌC đang chọn; quỹ chung và công nợ theo toàn bộ trip.
+  const allExpenses = getExpensesForTrip(trip);
+  const scope = getTripExportScope(trip, allExpenses);
+  const expenses = scope.view;
+  const peopleBalances = scope.viewBalances;
+  const hasCashFund = allExpenses.some(e => e.category === CATEGORY_FUND || e.paidBy === CASH_FUND_NAME);
+  const cashFundRemaining = computeCashFundRemaining(allExpenses);
+  const settlements = simplifyDebts(splitCashFundBalance(computeBalances(trip.members, allExpenses)).peopleBalances, trip.homeCurrency);
   const usage = computeUsage(trip.members, expenses);
   const paid = computePaid(trip.members, expenses);
   const settlementsNet = computeSettlementsNet(trip.members, expenses);
@@ -3120,6 +3178,7 @@ function buildTripExportRows(trip) {
   });
 
   rows.push([]);
+  if (scope.active) rows.push([(appLang === 'vi' ? 'Đã lọc theo: ' : 'Filtered by: ') + scope.label]);
   rows.push([t('overview_title'), t('export_col_paid'), t('export_col_used'), t('export_col_settled'), t('export_col_bal')]);
   members.forEach(m => {
     // Quy ước: dương = đã NHẬN thanh toán, âm = đã TRẢ thanh toán (ngược dấu với
@@ -4749,7 +4808,9 @@ function buildWorkspaceExportRows() {
     const hasCashFund = expenses.some(e => e.category === CATEGORY_FUND || e.paidBy === CASH_FUND_NAME);
     const cashFundRemaining = computeCashFundRemaining(expenses);
     const settlements = simplifyDebts(peopleBalances, trip.homeCurrency);
-    generateSummaryImage(trip, expenses, peopleBalances, settlements, hasCashFund ? cashFundRemaining : null);
+    const scope = getTripExportScope(trip, expenses);
+    generateSummaryImage(trip, expenses, peopleBalances, settlements, hasCashFund ? cashFundRemaining : null, undefined,
+      scope.active ? { viewExpenses: scope.view, viewBalances: scope.viewBalances, filterLabel: scope.label } : undefined);
   }
 
   if (action === 'exportCsv') {
@@ -4767,17 +4828,20 @@ function buildWorkspaceExportRows() {
 
   if (action === 'copySummary') {
     const trip = getTripObjects().find(t => t.trip_id === activeTripId);
-    const expenses = getExpensesForTrip(trip);
-    const rawBalances = computeBalances(trip.members, expenses);
-    const { peopleBalances } = splitCashFundBalance(rawBalances);
-    const hasCashFund = expenses.some(e => e.category === CATEGORY_FUND || e.paidBy === CASH_FUND_NAME);
-    const cashFundRemaining = computeCashFundRemaining(expenses);
-    const settlements = simplifyDebts(peopleBalances, trip.homeCurrency);
+    const allExpenses = getExpensesForTrip(trip);
+    const scope = getTripExportScope(trip, allExpenses);
+    const expenses = scope.view;            // danh sách + tổng quan theo bộ lọc
+    const peopleBalances = scope.viewBalances;
+    const hasCashFund = allExpenses.some(e => e.category === CATEGORY_FUND || e.paidBy === CASH_FUND_NAME);
+    const cashFundRemaining = computeCashFundRemaining(allExpenses);
+    const settlements = simplifyDebts(splitCashFundBalance(computeBalances(trip.members, allExpenses)).peopleBalances, trip.homeCurrency);
     const usage = computeUsage(trip.members, expenses);
     const paid = computePaid(trip.members, expenses);
     const settlementsNet = computeSettlementsNet(trip.members, expenses);
 
-    let text = `${t('export_summary_header')} - ${trip.name}\n\n`;
+    let text = `${t('export_summary_header')} - ${trip.name}\n`;
+    if (scope.active) text += `${appLang === 'vi' ? 'Đã lọc theo: ' : 'Filtered by: '}${scope.label}\n`;
+    text += `\n`;
 
     // Danh sách chi tiêu
     expenses.slice().reverse().forEach(ex => {
