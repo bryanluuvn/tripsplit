@@ -2314,9 +2314,12 @@ function formatActivityEntry(entry) {
 
 // ---- API layer ----
 async function apiGet() {
+  // Tham số _ (thời điểm gọi) làm mỗi lần tải có URL KHÁC NHAU: tránh mọi tầng cache
+  // trung gian (trình duyệt, service worker, proxy/CDN) trả lại phản hồi cũ cho cùng 1 URL.
+  const bust = `&_=${Date.now()}`;
   const url = TRIP_SHARE_TOKEN
-    ? `${API_URL}?ts=${encodeURIComponent(TRIP_SHARE_TOKEN)}`
-    : `${API_URL}?ws=${encodeURIComponent(WORKSPACE_ID)}`;
+    ? `${API_URL}?ts=${encodeURIComponent(TRIP_SHARE_TOKEN)}${bust}`
+    : `${API_URL}?ws=${encodeURIComponent(WORKSPACE_ID)}${bust}`;
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) throw new Error('GET failed');
   const json = await res.json();
@@ -2484,7 +2487,9 @@ apiGet = async function() {
     console.warn('[Offline] Network GET failed, loading from cache:', err);
     // If network fails, load from offline storage
     const offlineData = await loadOffline();
-    return { ok: true, ...offlineData };
+    // Đánh dấu rõ đây là dữ liệu LƯU SẴN (không phải mới từ server) để giao diện không
+    // báo "đã đồng bộ" sai và người dùng biết cần tải lại.
+    return { ok: true, ...offlineData, __fromCache: true };
   }
 };
 
@@ -2939,6 +2944,11 @@ async function refreshData(showSpinner) {
       // lần refresh sau khi hàng đợi trống sẽ đồng bộ lại.
       isLoading = false;
       render();
+      // Còn thao tác chưa gửi được: bấm làm mới thì thử gửi ngay (gửi xong sẽ tự tải lại)
+      if (showSpinner && pendingOps.length > 0 && !syncInProgress) {
+        showToast(appLang === 'vi' ? 'Còn thay đổi chưa gửi lên, đang thử đồng bộ lại...' : 'Unsent changes found, retrying sync...');
+        syncPendingOps();
+      }
       return;
     }
     rawTrips = data.trips || [];
@@ -2954,7 +2964,15 @@ async function refreshData(showSpinner) {
     }
     if (activeTripId && activeTripId !== 'WORKSPACE' && activeTripId !== 'HISTORY') lastRealTripId = activeTripId;
     loadError = null;
-    setSyncDot('ok');
+    if (data.__fromCache) {
+      // Không tải được dữ liệu mới - đang hiện dữ liệu lưu sẵn: báo rõ, không hiện chấm xanh
+      setSyncDot('error');
+      if (showSpinner && navigator.onLine !== false) {
+        showToast(appLang === 'vi' ? 'Không tải được dữ liệu mới, đang hiện dữ liệu đã lưu. Thử lại sau ít giây.' : 'Could not load fresh data - showing saved data. Try again in a few seconds.');
+      }
+    } else {
+      setSyncDot('ok');
+    }
   } catch (err) {
     loadError = err.message;
     setSyncDot('error');
