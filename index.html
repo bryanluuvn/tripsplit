@@ -136,7 +136,7 @@
   .pass-hero-stub .stub-value { font-size: 15px; font-weight: 600; color: var(--text-primary); }
   .pass-hero-stub .stub-fx {
     font-size: 11.5px; color: var(--text-secondary); font-weight: 500;
-    background: var(--surface-2); border-radius: 999px; padding: 5px 11px; white-space: nowrap;
+    background: var(--surface-2); border-radius: 14px; padding: 5px 11px; white-space: normal; text-align: right; line-height: 1.5;
   }
 
   .card {
@@ -531,6 +531,18 @@
   .amount-key.amount-key-op:active { background: #FFE6C7; }
   .amount-key.amount-key-eq { background: #FFF6EA; color: #D9822B; font-size: 18px; font-weight: 600; }
   .amount-key.amount-key-eq:active { background: #FFE6C7; }
+  .extra-cur-row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+  .extra-cur-row input { height: 38px; margin: 0; min-width: 0; }
+  .extra-cur-code { width: 88px; flex: none; text-transform: uppercase; text-align: center; font-weight: 600; padding-left: 6px; padding-right: 6px; }
+  .extra-cur-rate { flex: 1; }
+  .extra-cur-one, .extra-cur-eq, .extra-cur-home { font-size: 13px; color: var(--text-secondary); flex: none; }
+  .extra-cur-del { width: 30px; height: 30px; flex: none; border: none; background: transparent; color: var(--text-muted); font-size: 15px; cursor: pointer; border-radius: 50%; padding: 0; }
+  .extra-cur-add { border: 1.5px dashed var(--border-strong); background: transparent; color: var(--accent-text); font-size: 13px; font-weight: 600; border-radius: var(--radius-sm); height: 36px; width: 100%; cursor: pointer; }
+  .rate-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 34px; font-size: 13px; color: var(--text-secondary); }
+  .rate-row .rate-lead { flex: 1; min-width: 0; }
+  .rate-row input { width: 112px; height: 34px; margin: 0; text-align: right; flex: none; }
+  .rate-chip { font-size: 11px; font-weight: 700; color: #C2570C; background: #FFF1E0; border-radius: 10px; padding: 2px 8px; flex: none; }
+  .rate-btn { height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--accent-text); font-size: 12.5px; font-weight: 600; cursor: pointer; flex: none; }
   .expr-result { font-size: 13px; font-weight: 600; text-align: right; color: var(--accent-text); font-variant-numeric: tabular-nums; }
   .expr-result.bad { color: var(--danger); }
   /* Kết quả phép tính nằm trên dòng nhãn "Số tiền": dòng này luôn có sẵn nên chữ hiện ra không làm layout nhảy */
@@ -689,8 +701,8 @@ const APP_TRANSLATIONS = {
   vi: {
     home_currency_label: 'Đơn vị tiền tệ nội địa',
     has_foreign_currency: 'Trip này có chi tiêu bằng ngoại tệ',
-    trip_rate_hint: 'Tỷ giá áp dụng chung cho cả trip, có thể sửa lại sau trong phần sửa tên trip.',
-    trip_rate_hint2: 'Đổi tỷ giá sẽ áp dụng lại cho mọi chi tiêu ngoại tệ đã ghi trong trip này.',
+    trip_rate_hint: 'Đây là tỷ giá gốc của trip. Khi thêm chi tiêu, bạn vẫn chỉnh được tỷ giá riêng cho từng giao dịch.',
+    trip_rate_hint2: 'Đổi tỷ giá gốc sẽ áp dụng lại cho các chi tiêu chưa chỉnh tỷ giá riêng. Chi tiêu đã chỉnh riêng thì giữ nguyên.',
     new_trip_title: 'Tạo trip mới',
     new_trip_name_label: 'Tên trip',
     new_trip_name_placeholder: 'ví dụ Nhật Bản 2025',
@@ -785,7 +797,19 @@ const APP_TRANSLATIONS = {
     export_settlement_header: 'Kết quả thanh toán',
     export_col_date: 'Ngày', export_col_time: 'Giờ', export_col_cat: 'Loại',
     export_col_payer: 'Người trả', export_col_desc: 'Mô tả',
-    export_col_orig_amount: 'Số tiền gốc', export_col_orig_unit: 'Đơn vị',
+    extra_currencies_label: 'Ngoại tệ khác (tùy chọn)',
+    extra_currencies_add: 'Thêm ngoại tệ',
+    extra_currency_del_aria: 'Xóa ngoại tệ',
+    toast_extra_incomplete: 'Ngoại tệ khác: cần nhập đủ mã và tỷ giá (lớn hơn 0)',
+    toast_extra_duplicate: 'Ngoại tệ trùng với tiền chính hoặc ngoại tệ chính:',
+    toast_cant_remove_currency: 'Không thể bỏ ngoại tệ đã có chi tiêu:',
+    rate_row_label: 'Tỷ giá',
+    rate_change: 'Đổi',
+    rate_ok: 'OK',
+    rate_default: 'Mặc định',
+    rate_custom_chip: 'riêng',
+    toast_rate_invalid: 'Tỷ giá phải lớn hơn 0',
+    export_col_orig_amount: 'Số tiền gốc', export_col_orig_unit: 'Đơn vị', export_col_rate: 'Tỷ giá',
     export_col_home_amount: 'Số tiền (home)',
     export_col_split: 'Chia cho',
     export_col_paid: 'Đã chi (home)', export_col_used: 'Đã dùng (home)', export_col_settled: 'Tất toán (home)', export_col_bal: 'Số dư (home)',
@@ -1034,8 +1058,8 @@ const APP_TRANSLATIONS = {
   en: {
     home_currency_label: 'Home currency',
     has_foreign_currency: 'This trip has foreign currency expenses',
-    trip_rate_hint: 'Exchange rate applies to the whole trip, can be updated later in trip settings.',
-    trip_rate_hint2: 'Updating the rate will recalculate all foreign currency expenses in this trip.',
+    trip_rate_hint: 'This is the trip\'s default rate. You can still set a custom rate on each expense.',
+    trip_rate_hint2: 'Changing the default rate recalculates expenses without a custom rate. Expenses with their own rate keep it.',
     new_trip_title: 'New trip',
     new_trip_name_label: 'Trip name',
     new_trip_name_placeholder: 'e.g. Japan 2025',
@@ -1128,7 +1152,19 @@ const APP_TRANSLATIONS = {
     export_settlement_header: 'Settlement',
     export_col_date: 'Date', export_col_time: 'Time', export_col_cat: 'Category',
     export_col_payer: 'Paid by', export_col_desc: 'Description',
-    export_col_orig_amount: 'Original amount', export_col_orig_unit: 'Currency',
+    extra_currencies_label: 'Other currencies (optional)',
+    extra_currencies_add: 'Add currency',
+    extra_currency_del_aria: 'Remove currency',
+    toast_extra_incomplete: 'Other currencies: enter both a code and a rate above 0',
+    toast_extra_duplicate: 'Currency duplicates the home or main foreign currency:',
+    toast_cant_remove_currency: "Can't remove a currency that has expenses:",
+    rate_row_label: 'Rate',
+    rate_change: 'Change',
+    rate_ok: 'OK',
+    rate_default: 'Default',
+    rate_custom_chip: 'custom',
+    toast_rate_invalid: 'The rate must be above 0',
+    export_col_orig_amount: 'Original amount', export_col_orig_unit: 'Currency', export_col_rate: 'Rate',
     export_col_home_amount: 'Amount (home)',
     export_col_split: 'Split with',
     export_col_paid: 'Paid (home)', export_col_used: 'Used (home)', export_col_settled: 'Settled (home)', export_col_bal: 'Balance (home)',
@@ -2390,6 +2426,94 @@ function splitSummaryText(trip) {
   return { text: (st.res.over ? t('split_sum_over') : t('split_sum_short')) + ' ' + fmtSplitNumber(d, st.decimals), cls: 'bad' };
 }
 
+// ----- Ngoại tệ khai báo thêm ở trip (form tạo / sửa trip) -----
+function renderExtraCurrencyEditor(homeCurrency) {
+  const rows = tripExtraDraft.map((r, i) => `
+    <div class="extra-cur-row">
+      <span class="extra-cur-one">1</span>
+      <input class="extra-cur-code" list="currencyCodes" data-extra-code="${i}" maxlength="5" placeholder="USD" autocapitalize="characters" autocomplete="off" value="${escapeHtml(r.code)}">
+      <span class="extra-cur-eq">=</span>
+      <input class="extra-cur-rate" type="number" step="any" inputmode="decimal" data-extra-rate="${i}" placeholder="${t('rate_placeholder')}" value="${escapeHtml(r.rate)}">
+      <span class="extra-cur-home">${escapeHtml(homeCurrency || 'VND')}</span>
+      <button type="button" class="extra-cur-del" data-extra-del="${i}" aria-label="${t('extra_currency_del_aria')}">✕</button>
+    </div>`).join('');
+  return `
+      <div class="field">
+        <label>${t('extra_currencies_label')}</label>
+        ${rows}
+        <button type="button" class="extra-cur-add" data-extra-add="1">+ ${t('extra_currencies_add')}</button>
+        <datalist id="currencyCodes">${CURRENCIES.map(c => `<option value="${c.code}"></option>`).join('')}</datalist>
+      </div>`;
+}
+function bindExtraCurrencyEditor(overlay) {
+  overlay.querySelectorAll('[data-extra-code]').forEach(el => el.addEventListener('input', e => {
+    const v = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
+    e.target.value = v;
+    const row = tripExtraDraft[Number(el.dataset.extraCode)];
+    if (row) row.code = v;
+  }));
+  overlay.querySelectorAll('[data-extra-rate]').forEach(el => el.addEventListener('input', e => {
+    const row = tripExtraDraft[Number(el.dataset.extraRate)];
+    if (row) row.rate = e.target.value;
+  }));
+  overlay.querySelectorAll('[data-extra-del]').forEach(el => el.addEventListener('click', () => {
+    tripExtraDraft.splice(Number(el.dataset.extraDel), 1);
+    renderModal();
+  }));
+  const add = overlay.querySelector('[data-extra-add]');
+  if (add) add.addEventListener('click', () => {
+    tripExtraDraft.push({ code: '', rate: '' });
+    renderModal();
+    const codes = document.querySelectorAll('[data-extra-code]');
+    if (codes.length) codes[codes.length - 1].focus();
+  });
+}
+// Gom danh sách ngoại tệ khai báo thêm thành JSON; trả về {ok:false,msg} nếu nhập dở hoặc trùng
+function collectExtraCurrencies(primary, home) {
+  const out = {};
+  for (const r of tripExtraDraft) {
+    const code = String(r.code || '').trim().toUpperCase();
+    const rate = parseFloat(r.rate);
+    if (!code && !String(r.rate || '').trim()) continue; // dòng trống: bỏ qua
+    if (!code || !(rate > 0)) return { ok: false, msg: t('toast_extra_incomplete') };
+    if (code === String(primary || '').toUpperCase() || code === String(home || '').toUpperCase()) return { ok: false, msg: t('toast_extra_duplicate') + ' ' + code };
+    out[code] = rate;
+  }
+  return { ok: true, map: out, json: Object.keys(out).length ? JSON.stringify(out) : '' };
+}
+
+// ----- Tỷ giá của giao dịch đang nhập -----
+function getDraftRate(trip) {
+  if (!expDraft.currency) return 1;
+  const own = parseFloat(expDraft.rate);
+  return own > 0 ? own : getTripRate(trip, expDraft.currency);
+}
+function isDraftRateCustom(trip) {
+  if (!expDraft.currency) return false;
+  const own = parseFloat(expDraft.rate);
+  return own > 0 && Math.abs(own - getTripRate(trip, expDraft.currency)) > 1e-12;
+}
+function renderRateRow(trip) {
+  const cur = expDraft.currency;
+  const home = trip.homeCurrency || 'VND';
+  const homeSym = home === 'VND' ? 'đ' : currencySymbol(home);
+  const custom = isDraftRateCustom(trip);
+  if (expDraft.rateEdit) {
+    return `<div class="rate-row">
+      <span class="rate-lead">1 ${escapeHtml(cur)} =</span>
+      <input id="rateInput" type="text" inputmode="decimal" value="${escapeHtml(expDraft.rate)}" aria-label="${t('rate_row_label')}">
+      <span>${escapeHtml(homeSym)}</span>
+      ${custom ? `<button type="button" class="rate-btn" data-rate-reset="1">${t('rate_default')}</button>` : ''}
+      <button type="button" class="rate-btn" data-rate-ok="1">${t('rate_ok')}</button>
+    </div>`;
+  }
+  return `<div class="rate-row">
+    <span class="rate-lead">${t('rate_row_label')}: 1 ${escapeHtml(cur)} = ${fmtRate(getDraftRate(trip))}${escapeHtml(homeSym)}</span>
+    ${custom ? `<span class="rate-chip">${t('rate_custom_chip')}</span>` : ''}
+    <button type="button" class="rate-btn" data-rate-edit="1">${t('rate_change')}</button>
+  </div>`;
+}
+
 function renameSplitAmountKey(raw, oldName, newName) {
   const o = parseSplitAmounts(raw);
   if (!o || o[oldName] === undefined) return raw;
@@ -3034,7 +3158,8 @@ let tripOrder = [];    // Custom trip order (trip_id array) - persisted in local
 let activeTripId = null;
 let lastRealTripId = null; // trip cụ thể gần nhất đang xem (khác WORKSPACE/HISTORY) - dùng cho bottom nav
 let modal = null;
-let expDraft = { id: null, paidBy: '', amount: '', currency: '', amountInputRaw: '', desc: '', splitWith: [], date: '', time: '', category: '', receiptPreview: null, receiptData: null, receiptMime: null, removeReceipt: false, splitMode: 'equal', splitLocked: {} };
+let expDraft = { id: null, paidBy: '', amount: '', currency: '', amountInputRaw: '', desc: '', splitWith: [], date: '', time: '', category: '', receiptPreview: null, receiptData: null, receiptMime: null, removeReceipt: false, splitMode: 'equal', splitLocked: {}, rate: '', rateEdit: false };
+let tripExtraDraft = []; // danh sách ngoại tệ khai báo thêm đang sửa trong form trip: [{code, rate}]
 let splitKeypadFor = null; // tên người đang nhập số tiền riêng bằng bàn phím tùy chỉnh (null = không mở)
 let amountKeypadOpen = false; // bàn phím số tùy chỉnh cho ô Số tiền (thay bàn phím mặc định)
 let memberInput = '';
@@ -3233,8 +3358,8 @@ let freshDismissedSig = null;  // chữ ký đã bị người dùng bấm ✕ (
 
 function dataSignature(trips, expenses) {
   const f = (o, keys) => keys.map(k => String(o[k] === undefined || o[k] === null ? '' : o[k])).join('\u0001');
-  const tk = ['trip_id', 'trip_name', 'members', 'archived', 'foreign_currency', 'exchange_rate', 'home_currency', 'payment_qr'];
-  const ek = ['expense_id', 'trip_id', 'paid_by', 'amount', 'desc', 'split_with', 'split_amounts', 'date', 'time', 'category', 'currency'];
+  const tk = ['trip_id', 'trip_name', 'members', 'archived', 'foreign_currency', 'exchange_rate', 'extra_currencies', 'home_currency', 'payment_qr'];
+  const ek = ['expense_id', 'trip_id', 'paid_by', 'amount', 'desc', 'split_with', 'split_amounts', 'date', 'time', 'category', 'currency', 'rate'];
   const a = (trips || []).map(t => f(t, tk)).sort().join('\u0002');
   const b = (expenses || []).map(e => f(e, ek)).sort().join('\u0002');
   return a + '\u0003' + b;
@@ -3375,6 +3500,48 @@ function showToast(msg) {
   }, 1800);
 }
 
+// ===== Nhiều ngoại tệ cho 1 trip =====
+// Ngoại tệ chính nằm ở foreign_currency/exchange_rate (như cũ, để bản app cũ vẫn đọc được);
+// các ngoại tệ khai báo thêm nằm ở extra_currencies, dạng JSON {"USD":25000}.
+// Tỷ giá = số đơn vị tiền chính ứng với 1 đơn vị ngoại tệ.
+function parseExtraCurrencies(raw) {
+  if (!raw) return {};
+  try {
+    const o = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
+    const out = {};
+    Object.keys(o).forEach(k => {
+      const code = String(k).trim().toUpperCase();
+      const v = Number(o[k]);
+      if (code && isFinite(v) && v > 0) out[code] = v;
+    });
+    return out;
+  } catch (e) { return {}; }
+}
+// Tỷ giá mặc định của trip cho 1 loại tiền (chấp nhận cả trip object lẫn dòng trip thô từ Sheet)
+function getTripRate(trip, code) {
+  const c = String(code || '').toUpperCase();
+  if (!c) return 1;
+  const primary = String(trip.foreignCurrency || trip.foreign_currency || '').toUpperCase();
+  const extras = trip.extraCurrencies || parseExtraCurrencies(trip.extra_currencies);
+  if (c !== primary && extras[c] > 0) return extras[c];
+  return parseFloat(trip.exchangeRate || trip.exchange_rate) || 1; // giữ cách tính cũ cho mã không khai báo
+}
+// Danh sách ngoại tệ của trip: [{code, rate}] - ngoại tệ chính trước
+function getTripCurrencyList(trip) {
+  const list = [];
+  const primary = String(trip.foreignCurrency || trip.foreign_currency || '').toUpperCase();
+  if (primary) list.push({ code: primary, rate: parseFloat(trip.exchangeRate || trip.exchange_rate) || 1 });
+  const extras = trip.extraCurrencies || parseExtraCurrencies(trip.extra_currencies);
+  Object.keys(extras).forEach(k => { if (k !== primary) list.push({ code: k, rate: extras[k] }); });
+  return list;
+}
+function fmtRate(rate) {
+  const r = Number(rate) || 0;
+  if (r >= 100) return Math.round(r).toLocaleString(numLocale());
+  return r.toLocaleString(numLocale(), { maximumFractionDigits: 6 });
+}
+
 function getTripObjects() {
   return rawTrips.map(t => ({
     trip_id: t.trip_id,
@@ -3386,6 +3553,7 @@ function getTripObjects() {
     archived: t.archived === 'true' || t.archived === true,
     foreignCurrency: (t.foreign_currency || '').toUpperCase(),
     exchangeRate: parseFloat(t.exchange_rate) || 1,  // ← Default to 1!
+    extraCurrencies: parseExtraCurrencies(t.extra_currencies),
     homeCurrency: (t.home_currency || 'VND').toUpperCase(),
     paymentQR: t.payment_qr || '',
   }));
@@ -3444,7 +3612,10 @@ function getExpensesForTrip(trip) {
       const hc = trip.homeCurrency || 'VND';
       // rate: how many home-currency units = 1 foreign unit
       // Handle both: trip.exchangeRate (getTripObjects) and trip.exchange_rate (rawTrips)
-      const rate = currency ? (parseFloat(trip.exchangeRate || trip.exchange_rate) || 1) : 1;
+      // Tỷ giá riêng của giao dịch (cột rate) ưu tiên; không có thì theo tỷ giá khai báo ở trip cho loại tiền đó.
+      const ownRate = parseFloat(e.rate);
+      const rateCustom = !!currency && ownRate > 0;
+      const rate = !currency ? 1 : (rateCustom ? ownRate : getTripRate(trip, currency));
       const amountHome = currency ? amount * rate : amount;
       
       let splitWith = parseMembers(e.split_with);
@@ -3475,6 +3646,8 @@ function getExpensesForTrip(trip) {
         amount,
         currency,
         amountHome,          // in home currency
+        rate,                // tỷ giá đã áp dụng (1 nếu là tiền chính)
+        rateCustom,          // true nếu giao dịch có tỷ giá riêng
         amountVND: amountHome, // legacy alias
         desc: e.desc,
         splitWith: splitWith,
@@ -3734,7 +3907,7 @@ function buildTripExportRows(trip) {
   let rows = [];
   rows.push([
     t('csv_col_date'), t('csv_col_time'), t('csv_col_category'), t('csv_col_payer'), t('csv_col_desc'),
-    t('export_col_orig_amount'), t('export_col_orig_unit'), `${t('export_col_home_amount')} (${trip.homeCurrency || 'VND'})`, t('export_col_split'),
+    t('export_col_orig_amount'), t('export_col_orig_unit'), t('export_col_rate'), `${t('export_col_home_amount')} (${trip.homeCurrency || 'VND'})`, t('export_col_split'),
     ...members.map(m => `${t('export_member_share_prefix')} ${m} (${trip.homeCurrency || 'VND'})`),
     t('csv_col_receipt'),
   ]);
@@ -3748,7 +3921,7 @@ function buildTripExportRows(trip) {
     });
     rows.push([
       ex.date, ex.time || '', categoryLabel(ex.category), ex.paidBy,
-      ex.desc || '', ex.amount, ex.currency || (trip.homeCurrency || 'VND'), roundCurrency(ex.amountVND, trip.homeCurrency),
+      ex.desc || '', ex.amount, ex.currency || (trip.homeCurrency || 'VND'), ex.currency ? ex.rate : '', roundCurrency(ex.amountVND, trip.homeCurrency),
       isFund ? t('export_no_split') : (ex.splitWith.length > 0 ? ex.splitWith.join(' | ') : t('split_with_everyone')),
       ...memberShares,
       ex.receiptUrl || '',
@@ -4520,12 +4693,9 @@ function render() {
           <div class="stub-value">${fmtHome(computeCategoryTotals(expenses).grandTotal, trip.homeCurrency)}</div>
         </div>
         ${trip.foreignCurrency ? (() => {
-          const rate = parseFloat(trip.exchangeRate) || 0;
-          const rateDisplay = rate >= 100
-            ? Math.round(rate).toLocaleString('vi-VN')
-            : rate.toLocaleString('vi-VN', { maximumFractionDigits: 4 });
           const homeSym = trip.homeCurrency === 'VND' ? 'đ' : currencySymbol(trip.homeCurrency);
-          return `<div class="stub-fx">1 ${escapeHtml(trip.foreignCurrency)} ≈ ${rateDisplay}${homeSym}</div>`;
+          const line = getTripCurrencyList(trip).map(c => `1 ${escapeHtml(c.code)} ≈ ${fmtRate(c.rate)}${homeSym}`).join(' · ');
+          return `<div class="stub-fx">${line}</div>`;
         })() : ''}
       </div>
     </div>`;
@@ -4701,7 +4871,7 @@ function render() {
             </div>
             <div class="expense-row-right">
               <p class="expense-row-amount">${isForeign
-                ? `${e.amount.toLocaleString(numLocale())}${currencySymbol(e.currency)} <span class="expense-row-conversion">≈${fmtHome(e.amountHome, trip.homeCurrency)}</span>`
+                ? `${e.amount.toLocaleString(numLocale())}${currencySymbol(e.currency)} <span class="expense-row-conversion">≈${fmtHome(e.amountHome, trip.homeCurrency)}${e.rateCustom ? ' · @' + fmtRate(e.rate) : ''}</span>`
                 : fmtHome(e.amountHome, trip.homeCurrency)}</p>
               <div class="expense-row-meta-line">
                 <span class="expense-row-date">${escapeHtml(e.date)}${e.time ? ' · ' + escapeHtml(e.time) : ''}</span>
@@ -5133,7 +5303,7 @@ function handleAction(e) {
     filtersSectionExpanded = false;
     render();
   }
-  if (action === 'openNewTrip') { modal = 'newTrip'; newTripName = ''; render(); }
+  if (action === 'openNewTrip') { modal = 'newTrip'; newTripName = ''; tripExtraDraft = []; render(); }
 
   if (action === 'openRenameTrip') {
     const trip = rawTrips.find(t => t.trip_id === activeTripId);
@@ -5150,6 +5320,7 @@ function handleAction(e) {
       renameTripCustomCurrency = '';
     }
     renameTripRate = trip.exchange_rate ? String(trip.exchange_rate) : '';
+    tripExtraDraft = Object.entries(parseExtraCurrencies(trip.extra_currencies)).map(([code, rate]) => ({ code, rate: String(rate) }));
     renameTripQRPreview = getLocalTripQR(trip.trip_id, trip.payment_qr) || trip.payment_qr || null;
     renameTripQRData = null;
     renameTripQRMime = null;
@@ -5223,7 +5394,7 @@ function handleAction(e) {
       time: nowTimeStr(),
       category: '',
       receiptPreview: null, receiptData: null, receiptMime: null, removeReceipt: false,
-      splitMode: 'equal', splitLocked: {},
+      splitMode: 'equal', splitLocked: {}, rate: '', rateEdit: false,
     };
     modal = 'addExpense'; amountKeypadOpen = false; splitKeypadFor = null; render();
   }
@@ -5250,6 +5421,7 @@ function handleAction(e) {
       receiptPreview: exp.receipt_url || null, receiptData: null, receiptMime: null, removeReceipt: false,
       // Khoản chia riêng: nạp tất cả số tiền đã lưu dưới dạng "đã nhập tay" để mở ra là thấy đúng như lúc lưu
       splitMode: editSplitAmounts ? 'custom' : 'equal', splitLocked: editLocked,
+      rate: parseFloat(exp.rate) > 0 ? String(exp.rate) : '', rateEdit: false,
     };
     modal = 'addExpense'; amountKeypadOpen = false; splitKeypadFor = null; render();
   }
@@ -5303,7 +5475,7 @@ function buildWorkspaceExportRows() {
   let rows = [];
   rows.push([
     t('csv_col_trip'), t('csv_col_date'), t('csv_col_time'), t('csv_col_category'), t('csv_col_payer'), t('csv_col_desc'),
-    t('export_col_orig_amount'), t('export_col_orig_unit'), `${t('export_col_home_amount')} (${homeCurrency || 'VND'})`, t('export_col_split'),
+    t('export_col_orig_amount'), t('export_col_orig_unit'), t('export_col_rate'), `${t('export_col_home_amount')} (${homeCurrency || 'VND'})`, t('export_col_split'),
     ...members.map(m => `${t('export_member_share_prefix')} ${m} (${homeCurrency || 'VND'})`),
     t('csv_col_receipt'),
   ]);
@@ -5317,7 +5489,7 @@ function buildWorkspaceExportRows() {
     });
     rows.push([
       ex.tripName || '', ex.date, ex.time || '', categoryLabel(ex.category), ex.paidBy,
-      ex.desc || '', ex.amount, ex.currency || (homeCurrency || 'VND'), roundCurrency(ex.amountVND, homeCurrency),
+      ex.desc || '', ex.amount, ex.currency || (homeCurrency || 'VND'), ex.currency ? ex.rate : '', roundCurrency(ex.amountVND, homeCurrency),
       isFund ? t('export_no_split') : (ex.splitWith.length > 0 ? ex.splitWith.join(' | ') : t('split_with_everyone')),
       ...memberShares,
       ex.receiptUrl || '',
@@ -5577,6 +5749,7 @@ function renderModal() {
         <label>${t('custom_currency_label')}</label>
         <input id="newTripCustomCurrencyInput" placeholder="${t('custom_currency_placeholder')}" value="${escapeHtml(newTripCustomCurrency)}">
       </div>` : ''}
+      ${renderExtraCurrencyEditor(newTripHomeCurrency)}
       <div style="font-size:12px; color:var(--text-muted); margin-top:-6px; margin-bottom:12px;">
         ${t('trip_rate_hint')}
       </div>` : ''}
@@ -5625,6 +5798,7 @@ function renderModal() {
         <label>${t('custom_currency_label')}</label>
         <input id="renameTripCustomCurrencyInput" placeholder="${t('custom_currency_placeholder')}" value="${escapeHtml(renameTripCustomCurrency)}">
       </div>` : ''}
+      ${renderExtraCurrencyEditor(renameTripHomeCurrency)}
       <div style="font-size:12px; color:var(--text-muted); margin-top:-6px; margin-bottom:12px;">
         ${t('trip_rate_hint2')}
       </div>` : ''}
@@ -5745,8 +5919,11 @@ function renderModal() {
   if (modal === 'addExpense') {
     const trip = getTripObjects().find(t => t.trip_id === activeTripId);
     const isEditing = !!expDraft.id;
-    const hasForeign = !!trip.foreignCurrency;
-    const isForeign = expDraft.currency === trip.foreignCurrency && hasForeign;
+    const currencyChoices = getTripCurrencyList(trip).map(c => c.code);
+    if (expDraft.currency && !currencyChoices.includes(expDraft.currency)) currencyChoices.push(expDraft.currency); // giao dịch cũ dùng mã không còn khai báo
+    const hasForeign = currencyChoices.length > 0;
+    const isForeign = !!expDraft.currency;
+    const draftRate = getDraftRate(trip);
     // 3 tab kiểu Tricount: Chi tiêu / Góp quỹ / Thanh toán - suy ra từ category
     // hiện tại của expDraft (fund/payment là 2 loại đặc biệt, còn lại đều là "Chi tiêu").
     const currentTab = expDraft.category === CATEGORY_FUND ? CATEGORY_FUND : expDraft.category === CATEGORY_PAYMENT ? CATEGORY_PAYMENT : 'expense';
@@ -5784,18 +5961,19 @@ function renderModal() {
         <label>${t('currency_label')}</label>
         <div class="row">
           <span class="pill ${!isForeign ? 'active' : ''}" data-set-currency="">${trip.homeCurrency || 'VND'}</span>
-          <span class="pill ${isForeign ? 'active' : ''}" data-set-currency="${escapeHtml(trip.foreignCurrency)}">${escapeHtml(trip.foreignCurrency)} (${currencySymbol(trip.foreignCurrency)})</span>
+          ${currencyChoices.map(c => `<span class="pill ${expDraft.currency === c ? 'active' : ''}" data-set-currency="${escapeHtml(c)}">${escapeHtml(c)} (${escapeHtml(currencySymbol(c))})</span>`).join('')}
         </div>
       </div>` : ''}
       <div class="field">
         <div class="label-row">
-          <label>${formIconMoney()} ${t('amount_label')} ${isForeign ? `<span style="color:var(--text-muted); font-weight:400;">${t('amount_hint_unit_prefix')} ${escapeHtml(trip.foreignCurrency)})</span>` : ''}</label>
+          <label>${formIconMoney()} ${t('amount_label')} ${isForeign ? `<span style="color:var(--text-muted); font-weight:400;">${t('amount_hint_unit_prefix')} ${escapeHtml(expDraft.currency)})</span>` : ''}</label>
           <span class="expr-result ${exprResultInfo(expDraft.amountInputRaw, splitDecimalsFor(expDraft.currency, trip.homeCurrency)).cls}" id="amountExpr">${escapeHtml(exprResultInfo(expDraft.amountInputRaw, splitDecimalsFor(expDraft.currency, trip.homeCurrency)).text)}</span>
         </div>
         <div style="position:relative;">
           <input id="amountInput" type="text" inputmode="${hasPrecisePointer() ? 'decimal' : 'none'}" ${hasPrecisePointer() ? '' : 'readonly'} placeholder="${isForeign ? t('amount_placeholder_foreign') : t('amount_placeholder_vnd')}" value="${escapeHtml(formatExprDisplay(expDraft.amountInputRaw))}" class="amount-input-large" style="caret-color:var(--accent); cursor:${hasPrecisePointer() ? 'text' : 'pointer'}; padding-right:${expDraft.amount ? '92px' : '12px'}; ${expDraft.amount ? '' : 'border-color:var(--accent); background:var(--accent-bg);'}">
-          <span style="position:absolute; top:50%; right:12px; transform:translateY(-50%); font-size:13px; font-weight:500; color:var(--text-muted); pointer-events:none; white-space:nowrap;" id="amountPreview">${expDraft.amount ? '≈' + fmtHome(isForeign ? parseFloat(expDraft.amount) * (parseFloat(trip.exchangeRate) || 0) : parseFloat(expDraft.amount), trip.homeCurrency) : ''}</span>
+          <span style="position:absolute; top:50%; right:12px; transform:translateY(-50%); font-size:13px; font-weight:500; color:var(--text-muted); pointer-events:none; white-space:nowrap;" id="amountPreview">${expDraft.amount ? '≈' + fmtHome(isForeign ? parseFloat(expDraft.amount) * draftRate : parseFloat(expDraft.amount), trip.homeCurrency) : ''}</span>
         </div>
+        ${isForeign ? renderRateRow(trip) : ''}
         ${amountKeypadOpen ? amountKeypadHtml() : ''}
       </div>
       <div class="field">
@@ -5855,6 +6033,7 @@ function renderModal() {
 
   document.body.appendChild(overlay);
   overlay.addEventListener('click', (e) => { if (e.target === overlay) window.app.closeModal(); });
+  bindExtraCurrencyEditor(overlay);
 
   if (modal === 'accountSwitch') {
     const accInp = document.getElementById('accountSwitchInput');
@@ -5992,7 +6171,7 @@ function renderModal() {
     }
 
     function updateAmountFromRaw() {
-      const isForeign = expDraft.currency === trip.foreignCurrency && !!trip.foreignCurrency;
+      const isForeign = !!expDraft.currency;
       const decimals = splitDecimalsFor(expDraft.currency, trip.homeCurrency);
       const typed = exprValue(expDraft.amountInputRaw, decimals);
       expDraft.amount = isNaN(typed) ? '' : String(typed);
@@ -6010,7 +6189,7 @@ function renderModal() {
         if (isNaN(typed) || typed <= 0) {
           preview.textContent = '';
         } else {
-          const vnd = isForeign ? typed * (parseFloat(trip.exchangeRate) || 0) : typed;
+          const vnd = isForeign ? typed * getDraftRate(trip) : typed;
           preview.textContent = '≈' + fmtHome(vnd, trip.homeCurrency);
         }
       }
@@ -6134,9 +6313,46 @@ function renderModal() {
       }
     });
 
+    // ----- Tỷ giá riêng của giao dịch -----
+    const finishRateEdit = () => {
+      const v = parseFloat(expDraft.rate);
+      if (!(v > 0)) {
+        if (expDraft.rate !== '') { showToast(t('toast_rate_invalid')); return; }
+        expDraft.rate = '';
+      } else if (!isDraftRateCustom(trip)) {
+        expDraft.rate = ''; // giống tỷ giá của trip => coi như không chỉnh
+      }
+      expDraft.rateEdit = false;
+      renderModal();
+    };
+    const rateEditBtn = overlay.querySelector('[data-rate-edit]');
+    if (rateEditBtn) rateEditBtn.addEventListener('click', () => {
+      expDraft.rateEdit = true;
+      if (!(parseFloat(expDraft.rate) > 0)) expDraft.rate = String(getTripRate(trip, expDraft.currency));
+      renderModal();
+      const ri = document.getElementById('rateInput');
+      if (ri) { ri.focus(); ri.select(); }
+    });
+    const rateInputEl = document.getElementById('rateInput');
+    if (rateInputEl) {
+      rateInputEl.addEventListener('input', e => {
+        let raw = e.target.value.replace(/[^\d.]/g, '');
+        const fd = raw.indexOf('.');
+        if (fd !== -1) raw = raw.slice(0, fd + 1) + raw.slice(fd + 1).replace(/\./g, '');
+        e.target.value = raw;
+        expDraft.rate = raw;
+        updateAmountFromRaw(); // cập nhật "≈" theo tỷ giá đang gõ
+      });
+      rateInputEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); finishRateEdit(); } });
+    }
+    const rateOkBtn = overlay.querySelector('[data-rate-ok]');
+    if (rateOkBtn) rateOkBtn.addEventListener('click', finishRateEdit);
+    const rateResetBtn = overlay.querySelector('[data-rate-reset]');
+    if (rateResetBtn) rateResetBtn.addEventListener('click', () => { expDraft.rate = ''; expDraft.rateEdit = false; renderModal(); });
+
     overlay.querySelectorAll('[data-set-currency]').forEach(el => {
       el.addEventListener('click', () => {
-        if (expDraft.currency !== el.dataset.setCurrency) { expDraft.splitLocked = {}; splitKeypadFor = null; }
+        if (expDraft.currency !== el.dataset.setCurrency) { expDraft.splitLocked = {}; splitKeypadFor = null; expDraft.rate = ''; expDraft.rateEdit = false; }
         expDraft.currency = el.dataset.setCurrency;
         renderModal();
       });
@@ -6950,19 +7166,23 @@ window.app = {
     const foreignCurrency = newTripUseForeign ? resolvedCurrency : '';
     const exchangeRate = newTripUseForeign ? (parseFloat(newTripRate) || '') : '';
     const homeCurrency = newTripHomeCurrency || 'VND';
+    const extraResult = newTripUseForeign ? collectExtraCurrencies(foreignCurrency, homeCurrency) : { ok: true, json: '' };
+    if (!extraResult.ok) { showToast(extraResult.msg); return; }
+    const extraJson = extraResult.json;
     modal = null;
     withSaving(
       () => {
-        rawTrips.push({ trip_id: id, trip_name: name, members: '', foreign_currency: foreignCurrency, exchange_rate: exchangeRate, home_currency: homeCurrency });
+        rawTrips.push({ trip_id: id, trip_name: name, members: '', foreign_currency: foreignCurrency, exchange_rate: exchangeRate, extra_currencies: extraJson, home_currency: homeCurrency });
         activeTripId = id;
       },
-      () => apiPost({ action: 'createTrip', trip_id: id, trip_name: name, members: '', foreign_currency: foreignCurrency, exchange_rate: exchangeRate, home_currency: homeCurrency })
+      () => apiPost({ action: 'createTrip', trip_id: id, trip_name: name, members: '', foreign_currency: foreignCurrency, exchange_rate: exchangeRate, extra_currencies: extraJson, home_currency: homeCurrency })
     );
     newTripUseForeign = false;
     newTripCurrency = 'USD';
     newTripCustomCurrency = '';
     newTripRate = '';
     newTripHomeCurrency = 'VND';
+    tripExtraDraft = [];
   },
 
   renameTrip() {
@@ -6989,6 +7209,18 @@ window.app = {
     }
 
     const newHomeCurrency = renameTripHomeCurrency || 'VND';
+    const extraResult = renameTripUseForeign ? collectExtraCurrencies(newCurrency, newHomeCurrency) : { ok: true, map: {}, json: '' };
+    if (!extraResult.ok) { showToast(extraResult.msg); return; }
+    // Không cho bỏ 1 ngoại tệ khai báo thêm nếu đã có chi tiêu dùng nó (quy đổi sẽ sai)
+    const oldExtras = parseExtraCurrencies(trip.extra_currencies);
+    for (const code of Object.keys(oldExtras)) {
+      const stillThere = extraResult.map[code] > 0 || code === newCurrency;
+      if (!stillThere && rawExpenses.some(e => e.trip_id === activeTripId && String(e.currency || '').toUpperCase() === code)) {
+        showToast(`${t('toast_cant_remove_currency')} ${code}`);
+        return;
+      }
+    }
+    const extraJson = extraResult.json;
     const qrDataToSend = renameTripQRData;
     const qrMimeToSend = renameTripQRMime;
     const shouldRemoveQR = renameTripRemoveQR;
@@ -6998,6 +7230,7 @@ window.app = {
         trip.trip_name = name;
         trip.foreign_currency = newCurrency;
         trip.exchange_rate = newRate;
+        trip.extra_currencies = extraJson;
         trip.home_currency = newHomeCurrency;
         if (qrDataToSend) {
           trip.payment_qr = `data:image/png;base64,${qrDataToSend}`; // tạm thời hiện local, server trả về link Drive thật ở lần refresh kế tiếp
@@ -7009,7 +7242,7 @@ window.app = {
       },
       () => {
         let chain = apiPost({ action: 'renameTrip', trip_id: activeTripId, trip_name: name }).then(() =>
-          apiPost({ action: 'setTripCurrency', trip_id: activeTripId, foreign_currency: newCurrency, exchange_rate: newRate, home_currency: newHomeCurrency })
+          apiPost({ action: 'setTripCurrency', trip_id: activeTripId, foreign_currency: newCurrency, exchange_rate: newRate, extra_currencies: extraJson, home_currency: newHomeCurrency })
         );
         if (qrDataToSend) {
           chain = chain.then(() => apiPost({ action: 'setTripQR', trip_id: activeTripId, qr_data: qrDataToSend, qr_mime: qrMimeToSend || 'image/png' }));
@@ -7081,6 +7314,10 @@ window.app = {
       showToast(t('fill_required'));
       return;
     }
+    if (expDraft.currency && expDraft.rate !== '' && !(parseFloat(expDraft.rate) > 0)) {
+      showToast(t('toast_rate_invalid'));
+      return;
+    }
     const isPayment = expDraft.category === CATEGORY_PAYMENT;
     if (isPayment && expDraft.splitWith.length !== 1) {
       showToast(t('payment_error'));
@@ -7091,6 +7328,8 @@ window.app = {
     const isFund = expDraft.category === CATEGORY_FUND;
     // Khoản góp quỹ chỉ cộng cho người góp, không chia cho ai khác -
     // tận dụng cơ chế splitWith sẵn có bằng cách gán đúng 1 người là chính họ.
+    const tripForRate = getTripObjects().find(t => t.trip_id === activeTripId);
+    const rateToSave = (tripForRate && isDraftRateCustom(tripForRate)) ? parseFloat(expDraft.rate) : '';
     let splitWith = isFund ? [] : expDraft.splitWith;
     let splitAmountsJson = '';
     if (!isFund && !isPayment && expDraft.splitMode === 'custom') {
@@ -7113,6 +7352,7 @@ window.app = {
       desc: expDraft.desc.trim(),
       split_with: splitWith.join(','),
       split_amounts: splitAmountsJson,
+      rate: rateToSave,
       date: expDraft.date,
       time: expDraft.time || '',
       category: expDraft.category || '',
