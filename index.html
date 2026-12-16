@@ -525,12 +525,14 @@
   .split-summary.ok { color: var(--success, #1E8E5A); }
   .split-summary.bad { color: var(--danger); }
   .amount-keypad { margin-top: 10px; }
-  .amount-keypad-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 8px; }
+  .amount-keypad-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
   .amount-key-span2 { grid-column: span 2; }
-  .amount-key.amount-key-op { background: #FFF1E0; color: #C2570C; font-size: 22px; font-weight: 600; }
-  .amount-key.amount-key-op:active { background: #F59E3F; color: #fff; }
-  .amount-key.amount-key-eq { background: #F28B1F; color: #fff; font-size: 22px; font-weight: 600; }
-  .amount-key.amount-key-eq:active { background: #D9770E; }
+  .amount-keypad .amount-key:not(.amount-key-utility):not(.amount-key-op):not(.amount-key-eq) { background: var(--surface); border: 1px solid var(--border-strong); font-size: 20px; font-weight: 700; }
+  .amount-keypad .amount-key:not(.amount-key-utility):not(.amount-key-op):not(.amount-key-eq):active { background: var(--accent-bg); }
+  .amount-key.amount-key-op { background: #E9EDF3; color: #4B5668; font-size: 18px; font-weight: 600; }
+  .amount-key.amount-key-op:active { background: #D5DBE5; }
+  .amount-key.amount-key-eq { background: #E9EDF3; color: #D9770E; font-size: 20px; font-weight: 700; }
+  .amount-key.amount-key-eq:active { background: #D5DBE5; }
   .expr-result { font-size: 13px; font-weight: 600; text-align: right; margin-top: 6px; color: var(--accent-text); font-variant-numeric: tabular-nums; }
   .expr-result:empty { display: none; }
   .expr-result.bad { color: var(--danger); }
