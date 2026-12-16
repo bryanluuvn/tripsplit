@@ -2700,12 +2700,12 @@ document.addEventListener('visibilitychange', () => {
       cancelSyncRetry();
       syncPendingOps();
     } else {
-      checkForFreshData();
+      scheduleFreshCheck();
     }
   }
 });
 // Máy tính: quay lại cửa sổ mà tab không bị ẩn (alt-tab) cũng kiểm tra (đã giới hạn 30 giây/lần)
-window.addEventListener('focus', () => { if (pendingOps.length === 0) checkForFreshData(); });
+window.addEventListener('focus', () => { if (pendingOps.length === 0) scheduleFreshCheck(); });
 
 // Register Service Worker for offline asset caching
 if ('serviceWorker' in navigator) {
@@ -2911,6 +2911,10 @@ function describeOp(op) {
 const FRESH_CHECK_MIN_GAP_MS = 30000;
 let freshCheckRunning = false;
 let lastFreshCheckAt = 0;
+let freshCheckTimer = null;    // hẹn giờ kiểm tra sau khi quay lại app
+let freshRetryUsed = false;    // mỗi lần quay lại app chỉ được thử lại 1 lần nếu lần đầu lỗi
+let freshCheckDelayMs = 1500;  // chờ mạng kịp kết nối sau khi bật màn hình
+let freshRetryDelayMs = 4000;
 let freshServerSig = null;     // chữ ký dữ liệu server đang được báo
 let freshDismissedSig = null;  // chữ ký đã bị người dùng bấm ✕ (không báo lại cho đến khi server đổi tiếp)
 
@@ -2951,6 +2955,15 @@ function userIsBusy() {
   return false;
 }
 
+// Gọi khi người dùng quay lại app: KHÔNG hỏi server ngay (iPhone vừa bật màn hình thường chưa
+// có mạng) mà chờ một chút. Nhiều sự kiện liên tiếp (tab hiện lại + focus) chỉ tính là 1 lần.
+function scheduleFreshCheck(delayMs) {
+  if (freshCheckTimer) clearTimeout(freshCheckTimer);
+  freshRetryUsed = false;
+  freshCheckTimer = setTimeout(() => { freshCheckTimer = null; checkForFreshData(); },
+    delayMs === undefined ? freshCheckDelayMs : delayMs);
+}
+
 async function checkForFreshData() {
   if (freshCheckRunning || isLoading || document.visibilityState === 'hidden') return;
   if (Date.now() - lastFreshCheckAt < FRESH_CHECK_MIN_GAP_MS) return;
@@ -2960,13 +2973,23 @@ async function checkForFreshData() {
   const seq = dataMutationSeq;
   try {
     const data = await originalApiGet(); // gọi thẳng server: lỗi/offline thì im lặng, không dùng cache
-    if (seq !== dataMutationSeq || hasUnsyncedWork() || userIsBusy()) return; // người dùng vừa thao tác
+    if (seq !== dataMutationSeq || hasUnsyncedWork() || userIsBusy()) {
+      lastFreshCheckAt = 0; // người dùng vừa thao tác: chưa kiểm tra xong, không tính vào thời gian nghỉ
+      return;
+    }
     const sig = dataSignature(data.trips || [], data.expenses || []);
     if (sig === dataSignature(rawTrips, rawExpenses)) { hideFreshBanner(); return; }
     if (sig === freshDismissedSig) return;
     showFreshBanner(sig);
   } catch (e) {
-    /* mất mạng / server chậm: không báo gì */
+    // Mất mạng / mạng chưa kịp kết nối: KHÔNG tính là đã kiểm tra (nếu không app sẽ nghỉ cả
+    // 30 giây rồi mới hỏi lại), và tự thử lại đúng 1 lần sau vài giây.
+    lastFreshCheckAt = 0;
+    if (!freshRetryUsed) {
+      freshRetryUsed = true;
+      if (freshCheckTimer) clearTimeout(freshCheckTimer);
+      freshCheckTimer = setTimeout(() => { freshCheckTimer = null; checkForFreshData(); }, freshRetryDelayMs);
+    }
   } finally {
     freshCheckRunning = false;
   }
