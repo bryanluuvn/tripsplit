@@ -518,14 +518,22 @@
   .split-row { margin-bottom: 8px; }
   .split-row-main { display: flex; align-items: center; gap: 10px; }
   .split-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .split-input { width: 150px; flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+  .split-input { width: 175px; flex: none; text-align: right; font-variant-numeric: tabular-nums; }
   .split-input::placeholder { color: var(--text-muted); opacity: .75; }
   .split-input:disabled { opacity: .5; }
   .split-summary { font-size: 13px; font-weight: 600; text-align: right; margin-top: 4px; min-height: 18px; }
   .split-summary.ok { color: var(--success, #1E8E5A); }
   .split-summary.bad { color: var(--danger); }
   .amount-keypad { margin-top: 10px; }
-  .amount-keypad-row { display: flex; gap: 8px; margin-bottom: 8px; }
+  .amount-keypad-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 8px; }
+  .amount-key-span2 { grid-column: span 2; }
+  .amount-key-op { background: var(--accent-bg); color: var(--accent-text); font-size: 22px; font-weight: 500; }
+  .amount-key-op:active { background: var(--accent); color: #fff; }
+  .amount-key-eq { background: var(--accent); color: #fff; font-size: 22px; font-weight: 500; }
+  .amount-key-eq:active { opacity: .85; }
+  .expr-result { font-size: 13px; font-weight: 600; text-align: right; margin-top: 6px; color: var(--accent-text); font-variant-numeric: tabular-nums; }
+  .expr-result:empty { display: none; }
+  .expr-result.bad { color: var(--danger); }
   .amount-key {
     flex: 1; height: 48px; font-size: 18px; font-weight: 600;
     background: var(--surface-2); border: none; color: var(--text-primary);
@@ -733,6 +741,7 @@ const APP_TRANSLATIONS = {
     desc_label: 'Mô tả (không bắt buộc)',
     cat_label: 'Loại chi tiêu',
     split_label: 'Chia cho (bỏ trống = cả nhóm)',
+    expr_div_zero: 'Không chia được cho 0',
     split_mode_equal: 'Chia đều',
     split_mode_custom: 'Số tiền riêng',
     split_need_total: 'Nhập tổng số tiền ở trên trước',
@@ -1077,6 +1086,7 @@ const APP_TRANSLATIONS = {
     desc_label: 'Description (optional)',
     cat_label: 'Category',
     split_label: 'Split with (empty = whole group)',
+    expr_div_zero: 'Cannot divide by zero',
     split_mode_equal: 'Split equally',
     split_mode_custom: 'Custom amounts',
     split_need_total: 'Enter the total amount above first',
@@ -2191,6 +2201,109 @@ function getShareEntries(exp, members) {
   const share = amt / splitMembers.length;
   return splitMembers.map(m => [m, share]);
 }
+// ===== Máy tính nhỏ trong ô số tiền: cộng, trừ, nhân, chia =====
+// Ô nhập lưu chuỗi thô dùng + - * / (ví dụ "45000+30000*2"); không dùng eval, tự tính theo thứ tự nhân/chia trước, cộng/trừ sau.
+const EXPR_OPS = '+-*/';
+const EXPR_SYMBOL = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+function evalAmountExpr(raw) {
+  const str = String(raw || '');
+  if (!/[+\-*/]/.test(str)) {
+    const v = parseFloat(str);
+    return { value: isNaN(v) ? NaN : v, hasOp: false, error: null };
+  }
+  const parts = str.split(/([+\-*/])/).filter(x => x !== '');
+  while (parts.length && EXPR_OPS.includes(parts[parts.length - 1]) && parts[parts.length - 1].length === 1) parts.pop(); // bỏ toán tử đang gõ dở ở cuối
+  if (parts.length === 0) return { value: NaN, hasOp: true, error: null };
+  const nums = [], ops = [];
+  for (let i = 0; i < parts.length; i++) {
+    const isOp = parts[i].length === 1 && EXPR_OPS.includes(parts[i]);
+    if (i % 2 === 0) { if (isOp) return { value: NaN, hasOp: true, error: null }; nums.push(parseFloat(parts[i]) || 0); }
+    else { if (!isOp) return { value: NaN, hasOp: true, error: null }; ops.push(parts[i]); }
+  }
+  const n2 = [nums[0]], o2 = [];
+  for (let i = 0; i < ops.length; i++) {
+    const b = nums[i + 1];
+    if (ops[i] === '*') n2[n2.length - 1] *= b;
+    else if (ops[i] === '/') {
+      if (b === 0) return { value: NaN, hasOp: true, error: 'div0' };
+      n2[n2.length - 1] /= b;
+    } else { o2.push(ops[i]); n2.push(b); }
+  }
+  let v = n2[0];
+  o2.forEach((op, i) => { v = op === '+' ? v + n2[i + 1] : v - n2[i + 1]; });
+  return { value: v, hasOp: true, error: null };
+}
+// Giá trị số của ô (làm tròn theo đơn vị tiền khi là biểu thức); NaN nếu chưa hợp lệ
+function exprValue(raw, decimals) {
+  const r = evalAmountExpr(raw);
+  if (!r.hasOp) return r.value;
+  if (r.error || !isFinite(r.value)) return NaN;
+  const f = Math.pow(10, decimals || 0);
+  return Math.round(r.value * f) / f;
+}
+function collapseExpr(raw, decimals) {
+  if (!/[+\-*/]/.test(String(raw || ''))) return raw || '';
+  const v = exprValue(raw, decimals);
+  if (isNaN(v) || v <= 0) return raw;
+  return String(v);
+}
+function exprResultInfo(raw, decimals) {
+  const r = evalAmountExpr(raw);
+  if (!r.hasOp) return { text: '', cls: '' };
+  if (r.error === 'div0') return { text: t('expr_div_zero'), cls: 'bad' };
+  const v = exprValue(raw, decimals);
+  if (isNaN(v)) return { text: '', cls: '' };
+  return { text: '= ' + fmtSplitNumber(v, decimals), cls: v > 0 ? '' : 'bad' };
+}
+function formatExprDisplay(raw) {
+  if (!raw) return '';
+  if (!/[+\-*/]/.test(raw)) return formatAmountDisplay(raw);
+  return raw.split(/([+\-*/])/).filter(x => x !== '').map(x =>
+    (x.length === 1 && EXPR_OPS.includes(x)) ? ' ' + EXPR_SYMBOL[x] + ' ' : formatAmountDisplay(x)
+  ).join('');
+}
+function exprRawToSymbols(raw) {
+  return String(raw || '').replace(/\*/g, '×').replace(/\//g, '÷').replace(/-/g, '−');
+}
+// Làm sạch chuỗi gõ bằng bàn phím thật: nhận số, 1 dấu chấm mỗi số, + - * / (cả × ÷ x −)
+function sanitizeExprRaw(input) {
+  const mapped = String(input || '').replace(/[×xX]/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
+  let out = '';
+  for (const ch of mapped) {
+    if (/\d/.test(ch)) out += ch;
+    else if (ch === '.') {
+      const seg = out.split(/[+\-*/]/).pop();
+      if (!seg.includes('.')) out += (seg === '' ? '0.' : '.');
+    } else if (EXPR_OPS.includes(ch)) {
+      if (out === '') continue;
+      if (EXPR_OPS.includes(out[out.length - 1])) out = out.slice(0, -1);
+      out += ch;
+    }
+  }
+  return out.slice(0, 40);
+}
+// Bấm 1 phím trên bàn phím tùy chỉnh -> chuỗi mới
+function applyKeypadKey(raw, key) {
+  raw = raw || '';
+  const OPKEY = { add: '+', sub: '-', mul: '*', div: '/' };
+  if (key === 'clear') return '';
+  if (key === 'backspace') return raw.slice(0, -1);
+  if (OPKEY[key]) {
+    if (raw === '') return raw;
+    if (EXPR_OPS.includes(raw[raw.length - 1])) return raw.slice(0, -1) + OPKEY[key];
+    return raw + OPKEY[key];
+  }
+  if (raw.length >= 40) return raw;
+  const seg = raw.split(/[+\-*/]/).pop();
+  if (key === '.') {
+    if (seg.includes('.')) return raw;
+    return raw + (seg === '' ? '0.' : '.');
+  }
+  if (key === '000' && seg === '') return raw;      // không mở đầu bằng 000
+  if (seg === '0') raw = raw.slice(0, -1);          // thay số 0 đứng đầu, tránh "007"
+  return raw + key;
+}
+
 // Trạng thái chia riêng của form đang mở: người được chọn (theo thứ tự thành viên), số đã nhập tay, kết quả tự chia
 function calcDraftSplit(trip) {
   const total = parseFloat(expDraft.amount) || 0;
@@ -2200,7 +2313,7 @@ function calcDraftSplit(trip) {
   members.forEach(m => {
     const raw = (expDraft.splitLocked || {})[m];
     if (raw !== undefined && raw !== '') {
-      const v = parseFloat(raw);
+      const v = exprValue(raw, decimals);
       if (!isNaN(v)) locked[m] = v;
     }
   });
@@ -2212,17 +2325,19 @@ function fmtSplitNumber(v, decimals) {
 }
 function amountKeypadHtml() {
   const k = (key, label, cls, extra) => `<button type="button" class="amount-key ${cls || ''}" data-keypad-key="${key}" ${extra || ''}>${label}</button>`;
+  const op = (key, label, aria) => k(key, label, 'amount-key-op', `aria-label="${aria}"`);
   return `
         <div class="amount-keypad">
           <div class="amount-keypad-row">
-            ${k('clear', t('keypad_clear'), 'amount-key-utility')}
+            ${k('clear', t('keypad_clear'), 'amount-key-utility amount-key-span2')}
             ${k('backspace', '⌫', 'amount-key-utility amount-key-backspace', `aria-label="${t('aria_backspace')}"`)}
+            ${op('div', '÷', 'chia')}
           </div>
-          <div class="amount-keypad-row">${k('7','7')}${k('8','8')}${k('9','9')}</div>
-          <div class="amount-keypad-row">${k('4','4')}${k('5','5')}${k('6','6')}</div>
-          <div class="amount-keypad-row">${k('1','1')}${k('2','2')}${k('3','3')}</div>
-          <div class="amount-keypad-row">${k('000','000')}${k('0','0')}${k('.','.')}</div>
-          <button type="button" class="primary" data-keypad-key="done" style="width:100%; margin-top:8px; height:40px;">${t('keypad_done')}</button>
+          <div class="amount-keypad-row">${k('7','7')}${k('8','8')}${k('9','9')}${op('mul', '×', 'nhân')}</div>
+          <div class="amount-keypad-row">${k('4','4')}${k('5','5')}${k('6','6')}${op('sub', '−', 'trừ')}</div>
+          <div class="amount-keypad-row">${k('1','1')}${k('2','2')}${k('3','3')}${op('add', '+', 'cộng')}</div>
+          <div class="amount-keypad-row">${k('000','000')}${k('0','0')}${k('.','.')}${k('eq', '=', 'amount-key-eq', 'aria-label="kết quả"')}</div>
+          <button type="button" class="primary" data-keypad-key="done" style="width:100%; margin-top:0; height:44px;">${t('keypad_done')}</button>
         </div>`;
 }
 function renderCustomSplitRows(trip) {
@@ -2238,8 +2353,9 @@ function renderCustomSplitRows(trip) {
         <div class="split-row-main">
           <span class="split-name">${escapeHtml(m)}</span>
           <input type="text" class="split-input" data-split-input="${escapeHtml(m)}" inputmode="${precise ? 'decimal' : 'none'}" ${precise ? '' : 'readonly'} ${noTotal ? 'disabled' : ''}
-            placeholder="${noTotal ? '' : escapeHtml(fmtSplitNumber(auto, st.decimals))}" value="${escapeHtml(formatAmountDisplay(raw))}">
+            placeholder="${noTotal ? '' : escapeHtml(fmtSplitNumber(auto, st.decimals))}" value="${escapeHtml(formatExprDisplay(raw))}">
         </div>
+        <div class="expr-result ${exprResultInfo(raw, st.decimals).cls}" data-split-expr="${escapeHtml(m)}">${escapeHtml(exprResultInfo(raw, st.decimals).text)}</div>
         ${splitKeypadFor === m ? amountKeypadHtml() : ''}
       </div>`;
   }).join('');
@@ -5658,9 +5774,10 @@ function renderModal() {
       <div class="field">
         <label>${formIconMoney()} ${t('amount_label')} ${isForeign ? `<span style="color:var(--text-muted); font-weight:400;">${t('amount_hint_unit_prefix')} ${escapeHtml(trip.foreignCurrency)})</span>` : ''}</label>
         <div style="position:relative;">
-          <input id="amountInput" type="text" inputmode="${hasPrecisePointer() ? 'decimal' : 'none'}" ${hasPrecisePointer() ? '' : 'readonly'} placeholder="${isForeign ? t('amount_placeholder_foreign') : t('amount_placeholder_vnd')}" value="${escapeHtml(formatAmountDisplay(expDraft.amountInputRaw))}" class="amount-input-large" style="caret-color:var(--accent); cursor:${hasPrecisePointer() ? 'text' : 'pointer'}; padding-right:${expDraft.amount ? '92px' : '12px'}; ${expDraft.amount ? '' : 'border-color:var(--accent); background:var(--accent-bg);'}">
+          <input id="amountInput" type="text" inputmode="${hasPrecisePointer() ? 'decimal' : 'none'}" ${hasPrecisePointer() ? '' : 'readonly'} placeholder="${isForeign ? t('amount_placeholder_foreign') : t('amount_placeholder_vnd')}" value="${escapeHtml(formatExprDisplay(expDraft.amountInputRaw))}" class="amount-input-large" style="caret-color:var(--accent); cursor:${hasPrecisePointer() ? 'text' : 'pointer'}; padding-right:${expDraft.amount ? '92px' : '12px'}; ${expDraft.amount ? '' : 'border-color:var(--accent); background:var(--accent-bg);'}">
           <span style="position:absolute; top:50%; right:12px; transform:translateY(-50%); font-size:13px; font-weight:500; color:var(--text-muted); pointer-events:none; white-space:nowrap;" id="amountPreview">${expDraft.amount ? '≈' + fmtHome(isForeign ? parseFloat(expDraft.amount) * (parseFloat(trip.exchangeRate) || 0) : parseFloat(expDraft.amount), trip.homeCurrency) : ''}</span>
         </div>
+        <div class="expr-result ${exprResultInfo(expDraft.amountInputRaw, splitDecimalsFor(expDraft.currency, trip.homeCurrency)).cls}" id="amountExpr">${escapeHtml(exprResultInfo(expDraft.amountInputRaw, splitDecimalsFor(expDraft.currency, trip.homeCurrency)).text)}</div>
         ${amountKeypadOpen ? amountKeypadHtml() : ''}
       </div>
       <div class="field">
@@ -5842,14 +5959,28 @@ function renderModal() {
           else if (inp.readOnly) inp.value = '';
         }
       });
+      overlay.querySelectorAll('[data-split-expr]').forEach(el => {
+        const info = exprResultInfo((expDraft.splitLocked || {})[el.dataset.splitExpr], st.decimals);
+        el.textContent = info.text; el.className = 'expr-result ' + info.cls;
+      });
       const sum = document.getElementById('splitSummary');
       if (sum) { const r = splitSummaryText(trip); sum.textContent = r.text; sum.className = 'split-summary ' + r.cls; }
     }
 
     function updateAmountFromRaw() {
       const isForeign = expDraft.currency === trip.foreignCurrency && !!trip.foreignCurrency;
-      const typed = parseFloat(expDraft.amountInputRaw);
+      const decimals = splitDecimalsFor(expDraft.currency, trip.homeCurrency);
+      const typed = exprValue(expDraft.amountInputRaw, decimals);
       expDraft.amount = isNaN(typed) ? '' : String(typed);
+      const amtEl = document.getElementById('amountInput');
+      if (amtEl) {
+        // Biểu thức dài: thu nhỏ chữ và cuộn tới cuối để luôn thấy số đang gõ
+        const long = /[+\-*/]/.test(expDraft.amountInputRaw || '');
+        amtEl.style.fontSize = long ? '19px' : '';
+        amtEl.scrollLeft = amtEl.scrollWidth;
+      }
+      const exprEl = document.getElementById('amountExpr');
+      if (exprEl) { const info = exprResultInfo(expDraft.amountInputRaw, decimals); exprEl.textContent = info.text; exprEl.className = 'expr-result ' + info.cls; }
       const preview = document.getElementById('amountPreview');
       if (preview) {
         if (isNaN(typed) || typed <= 0) {
@@ -5888,19 +6019,20 @@ function renderModal() {
         // lúc đó không còn gõ tiếp gì nữa; lúc bấm vào lại (focus) thì trả về
         // dạng số sạch để gõ tiếp không bị lỗi tương tự.
         amountInputEl.addEventListener('input', e => {
-          // Chỉ giữ lại chữ số và tối đa 1 dấu chấm - lọc bỏ mọi ký tự khác.
-          let raw = e.target.value.replace(/[^\d.]/g, '');
-          const firstDot = raw.indexOf('.');
-          if (firstDot !== -1) raw = raw.slice(0, firstDot + 1) + raw.slice(firstDot + 1).replace(/\./g, '');
+          // Chỉ giữ chữ số, dấu chấm (1 dấu mỗi số) và + - × ÷ - lọc bỏ mọi ký tự khác.
+          const raw = sanitizeExprRaw(e.target.value);
           expDraft.amountInputRaw = raw;
           updateAmountFromRaw();
           e.target.style.paddingRight = expDraft.amount ? '92px' : '12px';
         });
         amountInputEl.addEventListener('blur', e => {
-          e.target.value = formatAmountDisplay(expDraft.amountInputRaw);
+          // Rời ô: biểu thức được thay bằng kết quả cho gọn
+          expDraft.amountInputRaw = collapseExpr(expDraft.amountInputRaw, splitDecimalsFor(expDraft.currency, trip.homeCurrency));
+          updateAmountFromRaw();
+          e.target.value = formatExprDisplay(expDraft.amountInputRaw);
         });
         amountInputEl.addEventListener('focus', e => {
-          e.target.value = expDraft.amountInputRaw || '';
+          e.target.value = exprRawToSymbols(expDraft.amountInputRaw);
         });
       } else {
         amountInputEl.addEventListener('click', () => {
@@ -5912,30 +6044,22 @@ function renderModal() {
       btn.addEventListener('click', () => {
         const key = btn.dataset.keypadKey;
         const target = splitKeypadFor; // null = ô tổng tiền, ngược lại = tên người đang nhập số riêng
+        const decimals = splitDecimalsFor(expDraft.currency, trip.homeCurrency);
         let raw = target ? ((expDraft.splitLocked || {})[target] || '') : (expDraft.amountInputRaw || '');
-        if (key === 'clear') {
-          raw = '';
-        } else if (key === 'backspace') {
-          raw = raw.slice(0, -1);
-        } else if (key === 'done') {
+        if (key === 'done') {
+          raw = collapseExpr(raw, decimals);
+          if (target) { if (raw === '') delete expDraft.splitLocked[target]; else expDraft.splitLocked[target] = raw; }
+          else { expDraft.amountInputRaw = raw; updateAmountFromRaw(); }
           amountKeypadOpen = false;
           splitKeypadFor = null;
-          if (!target) { expDraft.amountInputRaw = raw; updateAmountFromRaw(); }
           renderModal();
           return;
-        } else if (key === '.') {
-          // Chỉ cho phép 1 dấu chấm - bấm thêm lần nữa thì bỏ qua, không nối thêm.
-          if (!raw.includes('.')) raw = (raw || '0') + '.';
-        } else {
-          // Số đơn (0-9) hoặc "000" - nối thẳng vào cuối, không cho gõ "0" ở vị
-          // trí đầu tiên (tránh "007" nhìn lạ, dù parseFloat vẫn hiểu đúng).
-          if (raw === '0') raw = '';
-          raw += key;
         }
+        raw = key === 'eq' ? collapseExpr(raw, decimals) : applyKeypadKey(raw, key);
         if (target) {
           if (raw === '') delete expDraft.splitLocked[target]; else expDraft.splitLocked[target] = raw;
           const inp = Array.from(overlay.querySelectorAll('[data-split-input]')).find(x => x.dataset.splitInput === target);
-          if (inp) inp.value = formatAmountDisplay(raw);
+          if (inp) { inp.value = formatExprDisplay(raw); inp.style.fontSize = /[+\-*/]/.test(raw) ? '14px' : ''; inp.scrollLeft = inp.scrollWidth; }
           refreshCustomSplitUI();
           return;
         }
@@ -5943,10 +6067,8 @@ function renderModal() {
         updateAmountFromRaw();
         const inputEl = document.getElementById('amountInput');
         if (inputEl) {
-          inputEl.value = formatAmountDisplay(raw);
-          // Chừa chỗ bên phải cho badge "≈..." khi có giá trị hợp lệ, tránh đè
-          // lên số đang gõ - phải cập nhật LẠI mỗi lần gõ (không chỉ lúc render
-          // đầu), vì trạng thái "có/không có giá trị" thay đổi liên tục khi gõ.
+          inputEl.value = formatExprDisplay(raw);
+          // Chừa chỗ bên phải cho badge "≈..." khi có giá trị hợp lệ, tránh đè lên số đang gõ
           inputEl.style.paddingRight = expDraft.amount ? '92px' : '12px';
         }
       });
@@ -5968,14 +6090,17 @@ function renderModal() {
       const m = inp.dataset.splitInput;
       if (hasPrecisePointer()) {
         inp.addEventListener('input', e => {
-          let raw = e.target.value.replace(/[^\d.]/g, '');
-          const firstDot = raw.indexOf('.');
-          if (firstDot !== -1) raw = raw.slice(0, firstDot + 1) + raw.slice(firstDot + 1).replace(/\./g, '');
+          const raw = sanitizeExprRaw(e.target.value);
           if (raw === '') delete expDraft.splitLocked[m]; else expDraft.splitLocked[m] = raw;
           refreshCustomSplitUI();
         });
-        inp.addEventListener('focus', e => { e.target.value = (expDraft.splitLocked || {})[m] || ''; });
-        inp.addEventListener('blur', e => { e.target.value = formatAmountDisplay((expDraft.splitLocked || {})[m] || ''); });
+        inp.addEventListener('focus', e => { e.target.value = exprRawToSymbols((expDraft.splitLocked || {})[m] || ''); });
+        inp.addEventListener('blur', e => {
+          const c = collapseExpr((expDraft.splitLocked || {})[m] || '', splitDecimalsFor(expDraft.currency, trip.homeCurrency));
+          if (c === '') delete expDraft.splitLocked[m]; else expDraft.splitLocked[m] = c;
+          e.target.value = formatExprDisplay(c);
+          refreshCustomSplitUI();
+        });
       } else {
         inp.addEventListener('click', () => {
           if (!(parseFloat(expDraft.amount) > 0)) return;
