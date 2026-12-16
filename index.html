@@ -903,8 +903,8 @@ const APP_TRANSLATIONS = {
     help_g5_body: '<li>📜 <strong>Lịch sử</strong> (ở thanh điều hướng dưới): xem lại mọi thao tác, có nút "↩️ Khôi phục" nếu lỡ xóa nhầm</li><li>Icon 🗄️/🗑️ cạnh ✏️ ở đầu trang: lưu trữ hoặc xóa trip (đều cần xác nhận trước khi thực hiện)</li><li>Đang chọn "Chia cho" trong form thêm chi tiêu? Bấm link "Chọn tất cả" rồi bỏ bớt vài người cho nhanh</li><li>Bấm icon {{ICON_SYNC}} trên header để đồng bộ dữ liệu mới nhất từ người khác</li>',
     help_feedback_title: 'Góp ý / Báo lỗi',
     help_feedback_body: 'Có góp ý hoặc gặp lỗi khi dùng app, liên hệ:',
-    help_reload_title: 'Tải lại app',
-    help_reload_body: 'Nếu mở app qua "Add to Home Screen" sẽ không có nút reload của trình duyệt. Bấm icon này trên header nếu nghi ngờ app đang hiện bản cũ (vd sau khi có cập nhật mới) - dữ liệu không mất, chỉ tải lại giao diện.',
+    help_reload_title: 'Cập nhật app',
+    help_reload_body: 'Khi có phiên bản mới, app tự hiện nút "Có phiên bản mới · Cập nhật" ở cuối màn hình. Chạm vào để dùng bản mới - dữ liệu không mất. Cũng có thể bấm nút tải lại ở thanh trên cùng để kiểm tra thủ công.',
     help_reload_btn: 'Tải lại app',
     archive_done: 'Đã lưu trữ trip',
     unarchive_done: 'Đã bỏ lưu trữ',
@@ -1257,8 +1257,8 @@ const APP_TRANSLATIONS = {
     help_g5_body: '<li>📜 <strong>History</strong> (in the bottom nav bar): see every action logged, with a "↩️ Restore" button if something gets deleted by mistake</li><li>The 🗄️/🗑️ icons next to ✏️ at the top: archive or delete the trip (both require confirmation)</li><li>Picking who to "Split with"? Tap "Select all" then deselect a couple of people to save time</li><li>Tap the {{ICON_SYNC}} icon in the header to sync the latest data from others</li>',
     help_feedback_title: 'Feedback / Report a bug',
     help_feedback_body: 'Got feedback or ran into a bug, reach out:',
-    help_reload_title: 'Reload app',
-    help_reload_body: 'If you opened the app via "Add to Home Screen" there\'s no browser refresh button. Tap this icon in the header if you suspect the app is showing an old version (e.g. after an update) - your data is safe, this only reloads the interface.',
+    help_reload_title: 'App updates',
+    help_reload_body: 'When a new version is available, the app shows an "New version · Update" button at the bottom of the screen. Tap it to switch to the new version - your data is safe. You can also use the reload button in the top bar to check manually.',
     help_reload_btn: 'Reload app',
     archive_done: 'Trip archived',
     unarchive_done: 'Trip unarchived',
@@ -3144,6 +3144,7 @@ document.addEventListener('visibilitychange', () => {
     } else {
       scheduleFreshCheck();
     }
+    setTimeout(checkForNewVersion, 2000);
   }
 });
 // Máy tính: quay lại cửa sổ mà tab không bị ẩn (alt-tab) cũng kiểm tra (đã giới hạn 30 giây/lần)
@@ -3154,6 +3155,12 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/service-worker.js').catch(err => {
     console.warn('[Offline] Service Worker registration failed:', err);
   });
+  // Service worker báo mã phiên bản mới nhất (sau khi hỏi mạng ở nền, hoặc khi mình chủ động hỏi)
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'LATEST_BUILD') handleLatestBuild(e.data.build);
+  });
+  // Vừa mở app: chờ vài giây cho app dựng xong rồi mới hỏi (không tranh tài nguyên lúc khởi động)
+  setTimeout(checkForNewVersion, 4000);
 }
 
 // ---- State ----
@@ -3359,6 +3366,15 @@ let freshCheckTimer = null;    // hẹn giờ kiểm tra sau khi quay lại app
 let freshRetryUsed = false;    // mỗi lần quay lại app chỉ được thử lại 1 lần nếu lần đầu lỗi
 let freshCheckDelayMs = 1500;  // chờ mạng kịp kết nối sau khi bật màn hình
 let freshRetryDelayMs = 4000;
+// ===== Báo "Có phiên bản mới" của chính app =====
+// APP_BUILD đổi mỗi lần mình gửi bản index.html mới. Service worker lưu bản mới nhất ở nền; app hỏi nó
+// mã phiên bản mới nhất, khác mã đang chạy thì hiện banner để người dùng TỰ bấm cập nhật.
+const APP_BUILD = '20261216-1713';
+const VERSION_CHECK_MIN_GAP_MS = 5 * 60 * 1000;
+let lastVersionCheckAt = 0;
+let versionBannerBuild = null;     // mã phiên bản mới đang được báo (null = không có)
+let versionDismissedBuild = null;  // mã đã bị bấm ✕ (không báo lại cho cùng bản)
+let freshBannerKind = null;        // 'data' | 'version' - banner chung, phiên bản mới được ưu tiên
 let freshServerSig = null;     // chữ ký dữ liệu server đang được báo
 let freshDismissedSig = null;  // chữ ký đã bị người dùng bấm ✕ (không báo lại cho đến khi server đổi tiếp)
 
@@ -3371,13 +3387,50 @@ function dataSignature(trips, expenses) {
   return a + '\u0003' + b;
 }
 
-function hideFreshBanner() {
+function hideFreshBanner(force) {
+  // Banner "phiên bản mới" không tự biến mất khi app lưu/tải dữ liệu; chỉ ẩn khi bấm ✕ hoặc cập nhật
+  if (freshBannerKind === 'version' && !force) return;
   freshServerSig = null;
+  freshBannerKind = null;
   const el = document.getElementById('freshBanner');
   if (el) el.classList.remove('show');
 }
 
+function showVersionBanner(build) {
+  versionBannerBuild = build;
+  freshBannerKind = 'version';
+  const vi = appLang === 'vi';
+  const title = document.getElementById('freshBannerTitle');
+  const action = document.getElementById('freshBannerAction');
+  if (title) title.textContent = vi ? 'Có phiên bản mới' : 'New version';
+  if (action) action.textContent = vi ? 'Cập nhật' : 'Update';
+  const el = document.getElementById('freshBanner');
+  if (el) el.classList.add('show');
+}
+
+// Service worker báo mã phiên bản mới nhất đang lưu
+function handleLatestBuild(build) {
+  if (!build || build === APP_BUILD) return;
+  if (build === versionDismissedBuild) return;
+  if (userIsBusy()) { lastVersionCheckAt = 0; return; } // đang gõ / mở hộp thoại: lần quay lại sau sẽ báo
+  showVersionBanner(build);
+}
+
+function checkForNewVersion() {
+  try {
+    if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
+    if (document.visibilityState === 'hidden') return;
+    if (Date.now() - lastVersionCheckAt < VERSION_CHECK_MIN_GAP_MS) return;
+    lastVersionCheckAt = Date.now();
+    navigator.serviceWorker.controller.postMessage({ type: 'CHECK_UPDATE' });
+  } catch (e) { /* bỏ qua */ }
+}
+
+function reloadPage() { window.location.reload(); }
+
 function showFreshBanner(sig) {
+  if (freshBannerKind === 'version') return; // đang báo phiên bản mới: tải lại xong dữ liệu cũng mới luôn
+  freshBannerKind = 'data';
   freshServerSig = sig;
   const vi = appLang === 'vi';
   const title = document.getElementById('freshBannerTitle');
@@ -6666,14 +6719,23 @@ window.app = {
 
   async manualRefresh() { await syncNow('button'); },
 
-  // Khi mở app dạng "Add to Home Screen" (PWA standalone), không có thanh trình
-  // duyệt để bấm nút reload - nút ↻ ở header chỉ đồng bộ DỮ LIỆU (trips/expenses),
-  // không tải lại chính app (HTML/JS) khi có bản cập nhật mới. Hàm này ép trình
-  // duyệt tải lại toàn bộ trang, bỏ qua cache, để lấy đúng bản mới nhất.
-  hardReloadApp() {
-    const url = new URL(window.location.href);
-    url.searchParams.set('_reload', Date.now()); // phá cache bằng query param đổi mỗi lần
-    window.location.href = url.toString();
+  // Nút Reload app (giữ lại để dùng thủ công): hỏi service worker kiểm tra bản mới ngay (chờ tối đa 3 giây,
+  // mất mạng thì bỏ qua) rồi tải lại. Bản mới đã nằm trong bộ nhớ nên tải lại là dùng được ngay.
+  async hardReloadApp() {
+    showToast(appLang === 'vi' ? 'Đang tải lại...' : 'Reloading...');
+    try {
+      const ctrl = ('serviceWorker' in navigator) && navigator.serviceWorker.controller;
+      if (ctrl) {
+        await new Promise((resolve) => {
+          const done = () => { navigator.serviceWorker.removeEventListener('message', on); clearTimeout(tm); resolve(); };
+          const on = (e) => { if (e.data && e.data.type === 'LATEST_BUILD') done(); };
+          const tm = setTimeout(done, 3000);
+          navigator.serviceWorker.addEventListener('message', on);
+          ctrl.postMessage({ type: 'CHECK_UPDATE' });
+        });
+      }
+    } catch (e) { /* bỏ qua */ }
+    reloadPage();
   },
 
   openHelp() {
@@ -6699,10 +6761,7 @@ window.app = {
       ${groupsHtml}
 
       <div style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border);">
-        <p style="font-weight:600; margin-bottom:4px; font-size:13.5px; display:flex; align-items:center; gap:6px;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><circle cx="12" cy="12" r="9"/><path d="M12 16.5v-9"/><path d="M8.3 11.2 12 7.5l3.7 3.7"/></svg>
-          ${t('help_reload_title')}
-        </p>
+        <p style="font-weight:600; margin-bottom:4px; font-size:13.5px;">${t('help_reload_title')}</p>
         <p style="margin:0; font-size:13px; color:var(--text-secondary);">${t('help_reload_body')}</p>
       </div>
 
@@ -6877,11 +6936,29 @@ window.app = {
   openUnsynced() { modal = 'unsynced'; render(); },
 
   async applyFreshData() {
+    if (freshBannerKind === 'version') { await window.app.applyNewVersion(); return; }
     hideFreshBanner();
     await syncNow('banner'); // còn thay đổi chờ gửi thì gửi trước, rồi tải dữ liệu mới
   },
 
+  // Chạm banner "Có phiên bản mới": gửi nốt thay đổi chưa lên (nếu có) rồi tải lại trang.
+  // Bản mới đã nằm sẵn trong bộ nhớ nên tải lại gần như tức thì.
+  async applyNewVersion() {
+    showToast(appLang === 'vi' ? 'Đang cập nhật...' : 'Updating...');
+    try {
+      try { await captureChain; } catch (e) { /* bỏ qua */ }
+      if (pendingOps.length > 0) { cancelSyncRetry(); await syncPendingOps(); }
+    } catch (e) { /* thay đổi chưa gửi vẫn nằm trong bộ nhớ máy, an toàn khi tải lại */ }
+    hideFreshBanner(true);
+    reloadPage();
+  },
+
   dismissFreshBanner() {
+    if (freshBannerKind === 'version') {
+      versionDismissedBuild = versionBannerBuild;
+      hideFreshBanner(true);
+      return;
+    }
     freshDismissedSig = freshServerSig;
     hideFreshBanner();
   },
