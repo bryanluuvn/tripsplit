@@ -427,6 +427,7 @@
   }
 
 
+  #refreshBtn.syncing svg { animation: spin 0.8s linear infinite; }
   .sync-dot {
     width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted);
     display: inline-block; flex-shrink: 0;
@@ -606,10 +607,10 @@
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.3"/><circle cx="17.5" cy="5.5" r="2.3"/><circle cx="17.5" cy="18.5" r="2.3"/><path d="M8.1 10.8l7.3-4.2"/><path d="M8.1 13.2l7.3 4.2"/></svg>
       </button>
       <button class="icon-btn" onclick="window.app.manualRefresh()" aria-label="Sync" title="Sync data" id="refreshBtn">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="M8 10.5 12 14.5 16 10.5"/><path d="M4.5 17.5h15"/></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11A8 8 0 1 0 19.5 15.5"/><path d="M20 5v6h-6"/></svg>
       </button>
       <button class="icon-btn" onclick="window.app.hardReloadApp()" aria-label="Reload app" title="Reload app (get latest version)">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11A8 8 0 1 0 19.5 15.5"/><path d="M20 5v6h-6"/></svg>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16.5v-9"/><path d="M8.3 11.2 12 7.5l3.7 3.7"/></svg>
       </button>
       <button class="icon-btn" onclick="window.app.openHelp()" aria-label="Help" title="Help">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.3 9.3a2.7 2.7 0 1 1 3.9 2.4c-.8.4-1.2 1-1.2 1.8v.3"/><circle cx="12" cy="17" r="0.6" fill="currentColor" stroke="none"/></svg>
@@ -3671,11 +3672,17 @@ function getExpensesForTrip(trip) {
     });
 }
 
+// Kết quả lần tải gần nhất ('ok' | 'cache' | 'stale' | 'error') và bộ đếm số lần tải xong:
+// syncNow() dùng để biết gửi thay đổi xong app đã tự tải lại chưa (khỏi tải thêm lần nữa) và để báo đúng thực tế.
+let lastRefreshOutcome = 'ok';
+let refreshCompletedCount = 0;
 async function refreshData(showSpinner) {
   if (showSpinner) setSyncDot('loading');
+  let outcome = 'ok';
   try {
     const data = await apiGet();
     if (data.__stale) {
+      outcome = 'stale';
       // Server trả về dữ liệu cũ hơn thao tác vừa làm: giữ nguyên state cục bộ,
       // lần refresh sau khi hàng đợi trống sẽ đồng bộ lại.
       isLoading = false;
@@ -3685,7 +3692,8 @@ async function refreshData(showSpinner) {
         showToast(appLang === 'vi' ? 'Còn thay đổi chưa gửi lên, đang thử đồng bộ lại...' : 'Unsent changes found, retrying sync...');
         syncPendingOps();
       }
-      return;
+      lastRefreshOutcome = outcome; refreshCompletedCount++;
+      return outcome;
     }
     rawTrips = data.trips || [];
     rawExpenses = data.expenses || [];
@@ -3702,6 +3710,7 @@ async function refreshData(showSpinner) {
     loadError = null;
     if (!data.__fromCache) { lastFreshCheckAt = Date.now(); freshDismissedSig = null; hideFreshBanner(); }
     if (data.__fromCache) {
+      outcome = 'cache';
       // Không tải được dữ liệu mới - đang hiện dữ liệu lưu sẵn: báo rõ, không hiện chấm xanh
       setSyncDot('error');
       if (showSpinner && navigator.onLine !== false) {
@@ -3711,11 +3720,68 @@ async function refreshData(showSpinner) {
       setSyncDot('ok');
     }
   } catch (err) {
+    outcome = 'error';
     loadError = err.message;
     setSyncDot('error');
   }
   isLoading = false;
   render();
+  lastRefreshOutcome = outcome; refreshCompletedCount++;
+  return outcome;
+}
+
+// ===== Đồng bộ thủ công: MỘT quy trình duy nhất cho nút ↻, kéo xuống và banner "Cập nhật" =====
+// 1) chờ thao tác đang ghi dở xong, 2) gửi các thay đổi chưa lên server, 3) tải dữ liệu mới,
+// 4) báo kết quả ĐÚNG thực tế (không còn báo "Đã đồng bộ" khi không tải được).
+// Trong lúc chạy, icon ↻ trên header quay và chấm trạng thái hiện "đang đồng bộ", bất kể bắt đầu từ đâu.
+let syncNowRunning = null;
+function setSyncSpinning(on) {
+  const btn = document.getElementById('refreshBtn');
+  if (btn) btn.classList.toggle('syncing', !!on);
+}
+function syncNow(source) {
+  if (syncNowRunning) return syncNowRunning; // đang chạy: dùng chung, không gửi/tải trùng
+  syncNowRunning = (async () => {
+    setSyncSpinning(true);
+    setSyncDot('loading');
+    let outcome = 'ok';
+    try {
+      try { await captureChain; } catch (e) { /* bỏ qua */ }
+      const before = refreshCompletedCount;
+      if (pendingOps.length > 0) {
+        cancelSyncRetry();
+        await syncPendingOps(); // gửi xong sẽ tự tải lại dữ liệu
+      }
+      if (pendingOps.length === 0 && refreshCompletedCount > before) {
+        outcome = lastRefreshOutcome; // lần tải do gửi xong đã đủ, khỏi tải thêm
+      } else {
+        outcome = await refreshData(false);
+      }
+    } catch (e) {
+      outcome = 'error';
+    } finally {
+      setSyncSpinning(false);
+    }
+    const vi = appLang === 'vi';
+    const left = pendingOps.length;
+    let msg;
+    if (left > 0) {
+      msg = vi ? `Còn ${left} thay đổi chưa gửi được` : `${left} change(s) still unsent`;
+    } else if (outcome === 'ok') {
+      msg = source === 'banner' ? (vi ? 'Đã cập nhật dữ liệu mới' : 'Data updated') : t('sync_done');
+    } else if (outcome === 'cache') {
+      msg = navigator.onLine === false
+        ? (vi ? 'Đang offline, hiện dữ liệu đã lưu' : 'Offline - showing saved data')
+        : (vi ? 'Không tải được dữ liệu mới, đang hiện dữ liệu đã lưu. Thử lại sau ít giây.' : 'Could not load fresh data - showing saved data. Try again in a few seconds.');
+    } else if (outcome === 'stale') {
+      msg = vi ? 'Đang gửi thay đổi, thử đồng bộ lại sau ít giây' : 'Still sending changes - try again in a few seconds';
+    } else {
+      msg = vi ? 'Không đồng bộ được. Thử lại sau.' : 'Sync failed. Try again later.';
+    }
+    showToast(msg);
+    return outcome;
+  })().finally(() => { syncNowRunning = null; });
+  return syncNowRunning;
 }
 
 // Polling tắt hoàn toàn - không cần auto-sync vì người dùng thường edit trip riêng biệt.
@@ -4007,7 +4073,7 @@ function formIconNote() {
   return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:1px;"><path d="M5 6h14M5 12h14M5 18h9"/></svg>`;
 }
 function helpIconSync() {
-  return `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin:0 1px;"><path d="M12 4v10"/><path d="M8 10.5 12 14.5 16 10.5"/><path d="M4.5 17.5h15"/></svg>`;
+  return `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin:0 1px;"><path d="M20 11A8 8 0 1 0 19.5 15.5"/><path d="M20 5v6h-6"/></svg>`;
 }
 
 function downloadCsvRows(rows, filename) {
@@ -6598,26 +6664,7 @@ window.app = {
     );
   },
 
-  async manualRefresh() {
-    const btn = document.getElementById('refreshBtn');
-    if (btn) {
-      btn.style.animation = 'spin 0.8s linear infinite';
-      btn.disabled = true;
-    }
-    if (pendingOps.length > 0) {
-      // Còn thay đổi chưa gửi: gửi trước (xong sẽ tự tải lại dữ liệu), rồi mới tải lại
-      cancelSyncRetry();
-      await syncPendingOps();
-    }
-    await refreshData(false);
-    if (btn) {
-      btn.style.animation = '';
-      btn.disabled = false;
-    }
-    showToast(pendingOps.length > 0
-      ? (appLang === 'vi' ? `Còn ${pendingOps.length} thay đổi chưa gửi được` : `${pendingOps.length} change(s) still unsent`)
-      : t('sync_done'));
-  },
+  async manualRefresh() { await syncNow('button'); },
 
   // Khi mở app dạng "Add to Home Screen" (PWA standalone), không có thanh trình
   // duyệt để bấm nút reload - nút ↻ ở header chỉ đồng bộ DỮ LIỆU (trips/expenses),
@@ -6653,7 +6700,7 @@ window.app = {
 
       <div style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border);">
         <p style="font-weight:600; margin-bottom:4px; font-size:13.5px; display:flex; align-items:center; gap:6px;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M20 11A8 8 0 1 0 19.5 15.5"/><path d="M20 5v6h-6"/></svg>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><circle cx="12" cy="12" r="9"/><path d="M12 16.5v-9"/><path d="M8.3 11.2 12 7.5l3.7 3.7"/></svg>
           ${t('help_reload_title')}
         </p>
         <p style="margin:0; font-size:13px; color:var(--text-secondary);">${t('help_reload_body')}</p>
@@ -6831,9 +6878,7 @@ window.app = {
 
   async applyFreshData() {
     hideFreshBanner();
-    if (hasUnsyncedWork()) return; // đang có thay đổi chờ gửi: gửi xong app tự tải dữ liệu mới
-    await refreshData(false);
-    showToast(appLang === 'vi' ? 'Đã cập nhật dữ liệu mới' : 'Data updated');
+    await syncNow('banner'); // còn thay đổi chờ gửi thì gửi trước, rồi tải dữ liệu mới
   },
 
   dismissFreshBanner() {
@@ -7698,8 +7743,7 @@ function initPullToRefresh() {
       centerIcon.style.animation = 'spin 0.7s linear infinite';
       indicator.style.height = '46px';
       try {
-        await refreshData(false);
-        showToast(t('sync_done'));
+        await syncNow('pull');
       } finally {
         ring.style.animation = '';
         centerIcon.style.animation = '';
