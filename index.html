@@ -510,6 +510,20 @@
   .datetime-input-compact:focus {
     background: var(--surface-2); border-color: var(--accent); box-shadow: none;
   }
+  .split-mode { display: flex; gap: 4px; margin-top: 12px; padding: 3px; background: var(--surface-2, #F0F1F6); border-radius: 10px; }
+  .split-mode button { flex: 1; height: 34px; border: none; background: transparent; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text-muted); cursor: pointer; box-shadow: none; }
+  .split-mode button.active { background: var(--surface); color: var(--accent-text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .split-custom { margin-top: 10px; }
+  .split-hint { font-size: 12px; color: var(--text-muted); margin-bottom: 8px; }
+  .split-row { margin-bottom: 8px; }
+  .split-row-main { display: flex; align-items: center; gap: 10px; }
+  .split-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .split-input { width: 150px; flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+  .split-input::placeholder { color: var(--text-muted); opacity: .75; }
+  .split-input:disabled { opacity: .5; }
+  .split-summary { font-size: 13px; font-weight: 600; text-align: right; margin-top: 4px; min-height: 18px; }
+  .split-summary.ok { color: var(--success, #1E8E5A); }
+  .split-summary.bad { color: var(--danger); }
   .amount-keypad { margin-top: 10px; }
   .amount-keypad-row { display: flex; gap: 8px; margin-bottom: 8px; }
   .amount-key {
@@ -719,6 +733,15 @@ const APP_TRANSLATIONS = {
     desc_label: 'Mô tả (không bắt buộc)',
     cat_label: 'Loại chi tiêu',
     split_label: 'Chia cho (bỏ trống = cả nhóm)',
+    split_mode_equal: 'Chia đều',
+    split_mode_custom: 'Số tiền riêng',
+    split_need_total: 'Nhập tổng số tiền ở trên trước',
+    split_auto_hint: 'Ô để trống sẽ tự chia đều phần còn lại',
+    split_sum_ok: 'Khớp tổng',
+    split_sum_short: 'Còn thiếu',
+    split_sum_over: 'Vượt',
+    split_err_pick: 'Chọn ít nhất 1 người để chia',
+    split_err_mismatch: 'Tổng số tiền từng người chưa khớp với tổng khoản chi',
     select_all_btn: 'Chọn tất cả',
     deselect_all_btn: 'Bỏ chọn tất cả',
     edit_link: 'Sửa',
@@ -1054,6 +1077,15 @@ const APP_TRANSLATIONS = {
     desc_label: 'Description (optional)',
     cat_label: 'Category',
     split_label: 'Split with (empty = whole group)',
+    split_mode_equal: 'Split equally',
+    split_mode_custom: 'Custom amounts',
+    split_need_total: 'Enter the total amount above first',
+    split_auto_hint: 'Empty fields share the remainder equally',
+    split_sum_ok: 'Matches total',
+    split_sum_short: 'Remaining',
+    split_sum_over: 'Over by',
+    split_err_pick: 'Pick at least 1 person to split with',
+    split_err_mismatch: "The per-person amounts don't add up to the total",
     select_all_btn: 'Select all',
     deselect_all_btn: 'Deselect all',
     edit_link: 'Edit',
@@ -1519,9 +1551,18 @@ function buildExpenseRowDisplay(e, trip) {
     subtitleHtml = `${payerName} <span class="muted">→</span> ${recipient}`;
   } else {
     const isEveryone = trip.members.length > 0 && e.splitWith.length === trip.members.length && trip.members.every(m => e.splitWith.includes(m));
-    const recipientsText = (e.splitWith.length === 0 || isEveryone)
-      ? (appLang === 'en' ? 'everyone' : 'cả nhóm')
-      : e.splitWith.map(escapeHtml).join(', ');
+    let recipientsText;
+    if (e.shares) {
+      // Chia số tiền riêng: hiện "Tên số tiền" (tối đa 3 người), nhiều hơn thì tóm tắt
+      const names = Object.keys(e.shares);
+      recipientsText = names.length <= 3
+        ? names.map(n => `${escapeHtml(n)} ${fmtHome(e.shares[n], trip.homeCurrency)}`).join(', ')
+        : (appLang === 'en' ? `custom split · ${names.length} people` : `chia riêng · ${names.length} người`);
+    } else {
+      recipientsText = (e.splitWith.length === 0 || isEveryone)
+        ? (appLang === 'en' ? 'everyone' : 'cả nhóm')
+        : e.splitWith.map(escapeHtml).join(', ');
+    }
     const arrowWord = appLang === 'en' ? 'paid' : 'trả';
     subtitleHtml = `${payerName} <span class="muted">${arrowWord} →</span> ${recipientsText}`;
   }
@@ -2069,6 +2110,167 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// ===== Chia số tiền RIÊNG cho từng người =====
+// Cột split_amounts (JSON {"An":50000,"Binh":30000}) lưu số tiền mỗi người, cùng đơn vị với khoản chi.
+// Rỗng = chia đều như trước. Dữ liệu cũ không bị ảnh hưởng.
+function parseSplitAmounts(raw) {
+  if (!raw) return null;
+  try {
+    const o = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    const out = {};
+    let n = 0;
+    Object.keys(o).forEach(k => {
+      const v = Number(o[k]);
+      if (isFinite(v) && v > 0) { out[k] = v; n++; }
+    });
+    return n > 0 ? out : null;
+  } catch (e) { return null; }
+}
+
+function splitDecimalsFor(currency, homeCurrency) {
+  const c = currency || homeCurrency || 'VND';
+  return ['JPY', 'KRW', 'IDR', 'VND'].includes(c) ? 0 : 2;
+}
+
+// Kiểu "nhập tới đâu, số dư tự chia đều cho những người CHƯA nhập": members = những người tham gia
+// (đúng thứ tự hiển thị), locked = {tên: số tiền đã nhập tay}. Người nhập tay giữ nguyên số;
+// phần còn lại chia đều cho những người chưa nhập, người cuối cùng nhận phần lẻ để tổng luôn khớp.
+// Tính theo đơn vị nhỏ nhất của loại tiền (đồng/xu) để không bao giờ lệch số lẻ.
+function computeCustomSplit(total, members, locked, decimals) {
+  const factor = Math.pow(10, decimals || 0);
+  const toUnits = v => Math.round((Number(v) || 0) * factor);
+  const totalU = toUnits(total);
+  const values = {};
+  const auto = [];
+  let lockedU = 0;
+  members.forEach(m => {
+    if (locked && locked[m] !== undefined && locked[m] !== null && !isNaN(locked[m])) {
+      const u = toUnits(locked[m]);
+      values[m] = u / factor;
+      lockedU += u;
+    } else {
+      auto.push(m);
+    }
+  });
+  const remU = totalU - lockedU;
+  if (auto.length > 0) {
+    if (remU <= 0) {
+      auto.forEach(m => { values[m] = 0; });
+    } else {
+      const base = Math.floor(remU / auto.length);
+      auto.forEach((m, i) => {
+        const u = (i === auto.length - 1) ? (remU - base * (auto.length - 1)) : base;
+        values[m] = u / factor;
+      });
+    }
+  }
+  const sumU = members.reduce((a, m) => a + toUnits(values[m]), 0);
+  const diffU = totalU - sumU; // > 0: còn thiếu, < 0: vượt
+  return {
+    values, auto,
+    lockedSum: lockedU / factor,
+    diff: diffU / factor,
+    over: diffU < 0,
+    ok: members.length > 0 && totalU > 0 && diffU === 0,
+  };
+}
+
+// Danh sách [người, số tiền phải chịu] của 1 khoản chi (đơn vị tiền quy đổi). Có số riêng thì dùng
+// số riêng; không thì chia đều như cũ.
+function getShareEntries(exp, members) {
+  if (exp.shares) return Object.keys(exp.shares).map(m => [m, exp.shares[m]]);
+  const amt = exp.amountVND ?? exp.amount;
+  let splitMembers = exp.splitWith;
+  if (!Array.isArray(splitMembers)) {
+    splitMembers = parseMembers(splitMembers) || members;
+  }
+  if (!splitMembers || splitMembers.length === 0) {
+    splitMembers = members;
+  }
+  const share = amt / splitMembers.length;
+  return splitMembers.map(m => [m, share]);
+}
+// Trạng thái chia riêng của form đang mở: người được chọn (theo thứ tự thành viên), số đã nhập tay, kết quả tự chia
+function calcDraftSplit(trip) {
+  const total = parseFloat(expDraft.amount) || 0;
+  const members = trip.members.filter(m => expDraft.splitWith.includes(m));
+  const decimals = splitDecimalsFor(expDraft.currency, trip.homeCurrency);
+  const locked = {};
+  members.forEach(m => {
+    const raw = (expDraft.splitLocked || {})[m];
+    if (raw !== undefined && raw !== '') {
+      const v = parseFloat(raw);
+      if (!isNaN(v)) locked[m] = v;
+    }
+  });
+  return { total, members, decimals, locked, res: computeCustomSplit(total, members, locked, decimals) };
+}
+function fmtSplitNumber(v, decimals) {
+  const str = decimals === 0 ? String(Math.round(v)) : String(Math.round(v * 100) / 100);
+  return formatAmountDisplay(str);
+}
+function amountKeypadHtml() {
+  const k = (key, label, cls, extra) => `<button type="button" class="amount-key ${cls || ''}" data-keypad-key="${key}" ${extra || ''}>${label}</button>`;
+  return `
+        <div class="amount-keypad">
+          <div class="amount-keypad-row">
+            ${k('clear', t('keypad_clear'), 'amount-key-utility')}
+            ${k('backspace', '⌫', 'amount-key-utility amount-key-backspace', `aria-label="${t('aria_backspace')}"`)}
+          </div>
+          <div class="amount-keypad-row">${k('7','7')}${k('8','8')}${k('9','9')}</div>
+          <div class="amount-keypad-row">${k('4','4')}${k('5','5')}${k('6','6')}</div>
+          <div class="amount-keypad-row">${k('1','1')}${k('2','2')}${k('3','3')}</div>
+          <div class="amount-keypad-row">${k('000','000')}${k('0','0')}${k('.','.')}</div>
+          <button type="button" class="primary" data-keypad-key="done" style="width:100%; margin-top:8px; height:40px;">${t('keypad_done')}</button>
+        </div>`;
+}
+function renderCustomSplitRows(trip) {
+  const st = calcDraftSplit(trip);
+  const noTotal = !(st.total > 0);
+  const precise = hasPrecisePointer();
+  const rows = st.members.map(m => {
+    const isLocked = st.locked[m] !== undefined;
+    const raw = isLocked ? String(expDraft.splitLocked[m]) : '';
+    const auto = st.res.values[m] || 0;
+    return `
+      <div class="split-row">
+        <div class="split-row-main">
+          <span class="split-name">${escapeHtml(m)}</span>
+          <input type="text" class="split-input" data-split-input="${escapeHtml(m)}" inputmode="${precise ? 'decimal' : 'none'}" ${precise ? '' : 'readonly'} ${noTotal ? 'disabled' : ''}
+            placeholder="${noTotal ? '' : escapeHtml(fmtSplitNumber(auto, st.decimals))}" value="${escapeHtml(formatAmountDisplay(raw))}">
+        </div>
+        ${splitKeypadFor === m ? amountKeypadHtml() : ''}
+      </div>`;
+  }).join('');
+  return `
+    <div class="split-custom" id="splitCustom">
+      ${noTotal ? `<div class="split-hint">${t('split_need_total')}</div>` : `<div class="split-hint">${t('split_auto_hint')}</div>`}
+      ${rows}
+      <div class="split-summary ${splitSummaryText(trip).cls}" id="splitSummary">${escapeHtml(splitSummaryText(trip).text)}</div>
+    </div>`;
+}
+function splitSummaryText(trip) {
+  const st = calcDraftSplit(trip);
+  if (!(st.total > 0) || st.members.length === 0) return { text: '', cls: '' };
+  if (st.res.ok) return { text: '✓ ' + t('split_sum_ok') + ' · ' + fmtSplitNumber(st.total, st.decimals), cls: 'ok' };
+  const d = Math.abs(st.res.diff);
+  return { text: (st.res.over ? t('split_sum_over') : t('split_sum_short')) + ' ' + fmtSplitNumber(d, st.decimals), cls: 'bad' };
+}
+
+function renameSplitAmountKey(raw, oldName, newName) {
+  const o = parseSplitAmounts(raw);
+  if (!o || o[oldName] === undefined) return raw;
+  const out = {};
+  Object.keys(o).forEach(k => { out[k === oldName ? newName : k] = o[k]; });
+  return JSON.stringify(out);
+}
+
+function getMemberShare(exp, member, members) {
+  const hit = getShareEntries(exp, members).find(e => e[0] === member);
+  return hit ? hit[1] : 0;
+}
+
 function computeBalances(members, expenses) {
   const balances = {};
   members.forEach(m => balances[m] = 0);
@@ -2078,17 +2280,7 @@ function computeBalances(members, expenses) {
     // Khoản góp quỹ (category CATEGORY_FUND) chỉ cộng cho người góp, không chia/trừ cho ai
     if (exp.category === CATEGORY_FUND) return;
     
-    // CRITICAL: ensure splitWith is an array
-    let splitMembers = exp.splitWith;
-    if (!Array.isArray(splitMembers)) {
-      splitMembers = parseMembers(splitMembers) || members;
-    }
-    if (!splitMembers || splitMembers.length === 0) {
-      splitMembers = members;
-    }
-    
-    const share = amt / splitMembers.length;
-    splitMembers.forEach(m => { balances[m] = (balances[m] || 0) - share; });
+    getShareEntries(exp, members).forEach(([m, share]) => { balances[m] = (balances[m] || 0) - share; });
   });
   return balances;
 }
@@ -2101,19 +2293,7 @@ function computeUsage(members, expenses) {
   members.forEach(m => usage[m] = 0);
   expenses.forEach(exp => {
     if (isNonSpending(exp.category)) return;
-    const amt = exp.amountVND ?? exp.amount;
-    
-    // CRITICAL: ensure splitWith is an array
-    let splitMembers = exp.splitWith;
-    if (!Array.isArray(splitMembers)) {
-      splitMembers = parseMembers(splitMembers) || members;
-    }
-    if (!splitMembers || splitMembers.length === 0) {
-      splitMembers = members;
-    }
-    
-    const share = amt / splitMembers.length;
-    splitMembers.forEach(m => { usage[m] = (usage[m] || 0) + share; });
+    getShareEntries(exp, members).forEach(([m, share]) => { usage[m] = (usage[m] || 0) + share; });
   });
   return usage;
 }
@@ -2722,7 +2902,8 @@ let tripOrder = [];    // Custom trip order (trip_id array) - persisted in local
 let activeTripId = null;
 let lastRealTripId = null; // trip cụ thể gần nhất đang xem (khác WORKSPACE/HISTORY) - dùng cho bottom nav
 let modal = null;
-let expDraft = { id: null, paidBy: '', amount: '', currency: '', amountInputRaw: '', desc: '', splitWith: [], date: '', time: '', category: '', receiptPreview: null, receiptData: null, receiptMime: null, removeReceipt: false };
+let expDraft = { id: null, paidBy: '', amount: '', currency: '', amountInputRaw: '', desc: '', splitWith: [], date: '', time: '', category: '', receiptPreview: null, receiptData: null, receiptMime: null, removeReceipt: false, splitMode: 'equal', splitLocked: {} };
+let splitKeypadFor = null; // tên người đang nhập số tiền riêng bằng bàn phím tùy chỉnh (null = không mở)
 let amountKeypadOpen = false; // bàn phím số tùy chỉnh cho ô Số tiền (thay bàn phím mặc định)
 let memberInput = '';
 let newTripName = '';
@@ -2921,7 +3102,7 @@ let freshDismissedSig = null;  // chữ ký đã bị người dùng bấm ✕ (
 function dataSignature(trips, expenses) {
   const f = (o, keys) => keys.map(k => String(o[k] === undefined || o[k] === null ? '' : o[k])).join('\u0001');
   const tk = ['trip_id', 'trip_name', 'members', 'archived', 'foreign_currency', 'exchange_rate', 'home_currency', 'payment_qr'];
-  const ek = ['expense_id', 'trip_id', 'paid_by', 'amount', 'desc', 'split_with', 'date', 'time', 'category', 'currency'];
+  const ek = ['expense_id', 'trip_id', 'paid_by', 'amount', 'desc', 'split_with', 'split_amounts', 'date', 'time', 'category', 'currency'];
   const a = (trips || []).map(t => f(t, tk)).sort().join('\u0002');
   const b = (expenses || []).map(e => f(e, ek)).sort().join('\u0002');
   return a + '\u0003' + b;
@@ -3135,6 +3316,18 @@ function getExpensesForTrip(trip) {
       const amountHome = currency ? amount * rate : amount;
       
       let splitWith = parseMembers(e.split_with);
+
+      // Số tiền riêng từng người (nếu có). Quy đổi sang tiền gốc của trip; nếu tổng không khớp số tiền
+      // (dữ liệu bị sửa tay trên Sheet) thì co giãn theo tỉ lệ để tổng tiền luôn được bảo toàn.
+      const splitAmounts = (e.category !== CATEGORY_FUND && e.category !== CATEGORY_PAYMENT) ? parseSplitAmounts(e.split_amounts) : null;
+      let shares = null;
+      if (splitAmounts) {
+        const sum = Object.keys(splitAmounts).reduce((a, k) => a + splitAmounts[k], 0);
+        const scale = sum > 0 ? amountHome / sum : 0;
+        shares = {};
+        Object.keys(splitAmounts).forEach(k => { shares[k] = splitAmounts[k] * scale; });
+        splitWith = Object.keys(splitAmounts);
+      }
       
       // FALLBACK: If splitWith empty and not a fund contribution, use all trip members
       if ((!splitWith || splitWith.length === 0) && e.category !== CATEGORY_FUND) {
@@ -3153,6 +3346,8 @@ function getExpensesForTrip(trip) {
         amountVND: amountHome, // legacy alias
         desc: e.desc,
         splitWith: splitWith,
+        splitAmounts,        // số riêng theo đơn vị gốc của khoản chi (null = chia đều)
+        shares,              // số riêng đã quy đổi về tiền chính của trip (null = chia đều)
         date: e.date,
         time: e.time || '',
         category: e.category || '',
@@ -3413,10 +3608,11 @@ function buildTripExportRows(trip) {
   ]);
   expenses.slice().reverse().forEach(ex => {
     const isFund = ex.category === CATEGORY_FUND;
-    const splitMembers = ex.splitWith.length > 0 ? ex.splitWith : members;
+    const shareEntries = isFund ? [] : getShareEntries(ex, members);
     const memberShares = members.map(m => {
       if (isFund) return '';
-      return splitMembers.includes(m) ? roundCurrency(ex.amountHome / splitMembers.length, trip.homeCurrency) : '';
+      const hit = shareEntries.find(en => en[0] === m);
+      return hit ? roundCurrency(hit[1], trip.homeCurrency) : '';
     });
     rows.push([
       ex.date, ex.time || '', categoryLabel(ex.category), ex.paidBy,
@@ -4895,8 +5091,9 @@ function handleAction(e) {
       time: nowTimeStr(),
       category: '',
       receiptPreview: null, receiptData: null, receiptMime: null, removeReceipt: false,
+      splitMode: 'equal', splitLocked: {},
     };
-    modal = 'addExpense'; amountKeypadOpen = false; render();
+    modal = 'addExpense'; amountKeypadOpen = false; splitKeypadFor = null; render();
   }
 
   if (action === 'editExpense') {
@@ -4904,6 +5101,9 @@ function handleAction(e) {
     const exp = rawExpenses.find(ex => ex.expense_id === id);
     const currency = exp.currency || '';
     const amountNum = Number(exp.amount);
+    const editSplitAmounts = parseSplitAmounts(exp.split_amounts);
+    const editLocked = {};
+    if (editSplitAmounts) Object.keys(editSplitAmounts).forEach(k => { editLocked[k] = String(editSplitAmounts[k]); });
     expDraft = {
       id: exp.expense_id,
       paidBy: exp.paid_by,
@@ -4911,13 +5111,15 @@ function handleAction(e) {
       currency,
       amountInputRaw: String(amountNum),
       desc: exp.desc,
-      splitWith: parseMembers(exp.split_with),
+      splitWith: editSplitAmounts ? Object.keys(editSplitAmounts) : parseMembers(exp.split_with),
       date: exp.date,
       time: exp.time || nowTimeStr(),
       category: exp.category || '',
       receiptPreview: exp.receipt_url || null, receiptData: null, receiptMime: null, removeReceipt: false,
+      // Khoản chia riêng: nạp tất cả số tiền đã lưu dưới dạng "đã nhập tay" để mở ra là thấy đúng như lúc lưu
+      splitMode: editSplitAmounts ? 'custom' : 'equal', splitLocked: editLocked,
     };
-    modal = 'addExpense'; amountKeypadOpen = false; render();
+    modal = 'addExpense'; amountKeypadOpen = false; splitKeypadFor = null; render();
   }
 
   if (action === 'deleteExpense') {
@@ -4975,10 +5177,11 @@ function buildWorkspaceExportRows() {
   ]);
   allExpenses.slice().reverse().forEach(ex => {
     const isFund = ex.category === CATEGORY_FUND;
-    const splitMembers = ex.splitWith.length > 0 ? ex.splitWith : members;
+    const shareEntries = isFund ? [] : getShareEntries(ex, members);
     const memberShares = members.map(m => {
       if (isFund) return '';
-      return splitMembers.includes(m) ? roundCurrency(ex.amountHome / splitMembers.length, homeCurrency) : '';
+      const hit = shareEntries.find(en => en[0] === m);
+      return hit ? roundCurrency(hit[1], homeCurrency) : '';
     });
     rows.push([
       ex.tripName || '', ex.date, ex.time || '', categoryLabel(ex.category), ex.paidBy,
@@ -5458,34 +5661,7 @@ function renderModal() {
           <input id="amountInput" type="text" inputmode="${hasPrecisePointer() ? 'decimal' : 'none'}" ${hasPrecisePointer() ? '' : 'readonly'} placeholder="${isForeign ? t('amount_placeholder_foreign') : t('amount_placeholder_vnd')}" value="${escapeHtml(formatAmountDisplay(expDraft.amountInputRaw))}" class="amount-input-large" style="caret-color:var(--accent); cursor:${hasPrecisePointer() ? 'text' : 'pointer'}; padding-right:${expDraft.amount ? '92px' : '12px'}; ${expDraft.amount ? '' : 'border-color:var(--accent); background:var(--accent-bg);'}">
           <span style="position:absolute; top:50%; right:12px; transform:translateY(-50%); font-size:13px; font-weight:500; color:var(--text-muted); pointer-events:none; white-space:nowrap;" id="amountPreview">${expDraft.amount ? '≈' + fmtHome(isForeign ? parseFloat(expDraft.amount) * (parseFloat(trip.exchangeRate) || 0) : parseFloat(expDraft.amount), trip.homeCurrency) : ''}</span>
         </div>
-        ${amountKeypadOpen ? `
-        <div class="amount-keypad">
-          <div class="amount-keypad-row">
-            <button type="button" class="amount-key amount-key-utility" data-keypad-key="clear">${t('keypad_clear')}</button>
-            <button type="button" class="amount-key amount-key-utility amount-key-backspace" data-keypad-key="backspace" aria-label="${t('aria_backspace')}">⌫</button>
-          </div>
-          <div class="amount-keypad-row">
-            <button type="button" class="amount-key" data-keypad-key="7">7</button>
-            <button type="button" class="amount-key" data-keypad-key="8">8</button>
-            <button type="button" class="amount-key" data-keypad-key="9">9</button>
-          </div>
-          <div class="amount-keypad-row">
-            <button type="button" class="amount-key" data-keypad-key="4">4</button>
-            <button type="button" class="amount-key" data-keypad-key="5">5</button>
-            <button type="button" class="amount-key" data-keypad-key="6">6</button>
-          </div>
-          <div class="amount-keypad-row">
-            <button type="button" class="amount-key" data-keypad-key="1">1</button>
-            <button type="button" class="amount-key" data-keypad-key="2">2</button>
-            <button type="button" class="amount-key" data-keypad-key="3">3</button>
-          </div>
-          <div class="amount-keypad-row">
-            <button type="button" class="amount-key" data-keypad-key="000">000</button>
-            <button type="button" class="amount-key" data-keypad-key="0">0</button>
-            <button type="button" class="amount-key" data-keypad-key=".">.</button>
-          </div>
-          <button type="button" class="primary" data-keypad-key="done" style="width:100%; margin-top:8px; height:40px;">${t('keypad_done')}</button>
-        </div>` : ''}
+        ${amountKeypadOpen ? amountKeypadHtml() : ''}
       </div>
       <div class="field">
         <label>${formIconNote()} ${t('desc_label')}</label>
@@ -5515,6 +5691,11 @@ function renderModal() {
         <div class="row">
           ${trip.members.map(m => `<span class="pill ${expDraft.splitWith.includes(m) ? 'active' : ''}" data-toggle-member="${escapeHtml(m)}">${escapeHtml(m)}</span>`).join('')}
         </div>
+        <div class="split-mode" role="tablist">
+          <button type="button" class="${expDraft.splitMode !== 'custom' ? 'active' : ''}" data-split-mode="equal">${t('split_mode_equal')}</button>
+          <button type="button" class="${expDraft.splitMode === 'custom' ? 'active' : ''}" data-split-mode="custom">${t('split_mode_custom')}</button>
+        </div>
+        ${expDraft.splitMode === 'custom' ? renderCustomSplitRows(trip) : ''}
       </div>` : currentTab === CATEGORY_FUND ? `
       <div style="font-size:12px; color:var(--text-muted); margin:-6px 0 14px;">
         ${t('fund_contribution_note')}
@@ -5649,6 +5830,22 @@ function renderModal() {
     document.getElementById('dateInput').addEventListener('input', e => expDraft.date = e.target.value);
     document.getElementById('timeInput').addEventListener('input', e => expDraft.time = e.target.value);
 
+    // Cập nhật tại chỗ (không render lại để không mất focus): placeholder = số tự chia, dòng tổng kết
+    function refreshCustomSplitUI() {
+      if (expDraft.splitMode !== 'custom') return;
+      const st = calcDraftSplit(trip);
+      overlay.querySelectorAll('[data-split-input]').forEach(inp => {
+        const m = inp.dataset.splitInput;
+        if (st.locked[m] === undefined) {
+          inp.placeholder = st.total > 0 ? fmtSplitNumber(st.res.values[m] || 0, st.decimals) : '';
+          if (document.activeElement !== inp && !inp.readOnly) inp.value = '';
+          else if (inp.readOnly) inp.value = '';
+        }
+      });
+      const sum = document.getElementById('splitSummary');
+      if (sum) { const r = splitSummaryText(trip); sum.textContent = r.text; sum.className = 'split-summary ' + r.cls; }
+    }
+
     function updateAmountFromRaw() {
       const isForeign = expDraft.currency === trip.foreignCurrency && !!trip.foreignCurrency;
       const typed = parseFloat(expDraft.amountInputRaw);
@@ -5672,6 +5869,7 @@ function renderModal() {
           requiredCue.style.background = 'var(--accent-bg)';
         }
       }
+      refreshCustomSplitUI();
     }
 
     // Thiết bị có chuột/trackpad (laptop/desktop): gõ trực tiếp bằng bàn phím
@@ -5706,22 +5904,23 @@ function renderModal() {
         });
       } else {
         amountInputEl.addEventListener('click', () => {
-          if (!amountKeypadOpen) { amountKeypadOpen = true; renderModal(); }
+          if (!amountKeypadOpen) { amountKeypadOpen = true; splitKeypadFor = null; renderModal(); }
         });
       }
     }
     overlay.querySelectorAll('[data-keypad-key]').forEach(btn => {
       btn.addEventListener('click', () => {
         const key = btn.dataset.keypadKey;
-        let raw = expDraft.amountInputRaw || '';
+        const target = splitKeypadFor; // null = ô tổng tiền, ngược lại = tên người đang nhập số riêng
+        let raw = target ? ((expDraft.splitLocked || {})[target] || '') : (expDraft.amountInputRaw || '');
         if (key === 'clear') {
           raw = '';
         } else if (key === 'backspace') {
           raw = raw.slice(0, -1);
         } else if (key === 'done') {
           amountKeypadOpen = false;
-          expDraft.amountInputRaw = raw;
-          updateAmountFromRaw();
+          splitKeypadFor = null;
+          if (!target) { expDraft.amountInputRaw = raw; updateAmountFromRaw(); }
           renderModal();
           return;
         } else if (key === '.') {
@@ -5732,6 +5931,13 @@ function renderModal() {
           // trí đầu tiên (tránh "007" nhìn lạ, dù parseFloat vẫn hiểu đúng).
           if (raw === '0') raw = '';
           raw += key;
+        }
+        if (target) {
+          if (raw === '') delete expDraft.splitLocked[target]; else expDraft.splitLocked[target] = raw;
+          const inp = Array.from(overlay.querySelectorAll('[data-split-input]')).find(x => x.dataset.splitInput === target);
+          if (inp) inp.value = formatAmountDisplay(raw);
+          refreshCustomSplitUI();
+          return;
         }
         expDraft.amountInputRaw = raw;
         updateAmountFromRaw();
@@ -5746,8 +5952,41 @@ function renderModal() {
       });
     });
 
+    // ----- Chia số tiền riêng: chế độ + ô nhập từng người -----
+    overlay.querySelectorAll('[data-split-mode]').forEach(el => {
+      el.addEventListener('click', () => {
+        const mode = el.dataset.splitMode;
+        if (expDraft.splitMode === mode) return;
+        expDraft.splitMode = mode;
+        splitKeypadFor = null;
+        // Chưa chọn ai mà chuyển sang chia riêng: mặc định chọn cả nhóm cho đỡ thao tác
+        if (mode === 'custom' && expDraft.splitWith.length === 0) expDraft.splitWith = [...trip.members];
+        renderModal();
+      });
+    });
+    overlay.querySelectorAll('[data-split-input]').forEach(inp => {
+      const m = inp.dataset.splitInput;
+      if (hasPrecisePointer()) {
+        inp.addEventListener('input', e => {
+          let raw = e.target.value.replace(/[^\d.]/g, '');
+          const firstDot = raw.indexOf('.');
+          if (firstDot !== -1) raw = raw.slice(0, firstDot + 1) + raw.slice(firstDot + 1).replace(/\./g, '');
+          if (raw === '') delete expDraft.splitLocked[m]; else expDraft.splitLocked[m] = raw;
+          refreshCustomSplitUI();
+        });
+        inp.addEventListener('focus', e => { e.target.value = (expDraft.splitLocked || {})[m] || ''; });
+        inp.addEventListener('blur', e => { e.target.value = formatAmountDisplay((expDraft.splitLocked || {})[m] || ''); });
+      } else {
+        inp.addEventListener('click', () => {
+          if (!(parseFloat(expDraft.amount) > 0)) return;
+          if (splitKeypadFor !== m || amountKeypadOpen) { splitKeypadFor = m; amountKeypadOpen = false; renderModal(); }
+        });
+      }
+    });
+
     overlay.querySelectorAll('[data-set-currency]').forEach(el => {
       el.addEventListener('click', () => {
+        if (expDraft.currency !== el.dataset.setCurrency) { expDraft.splitLocked = {}; splitKeypadFor = null; }
         expDraft.currency = el.dataset.setCurrency;
         renderModal();
       });
@@ -5773,8 +6012,11 @@ function renderModal() {
     overlay.querySelectorAll('[data-toggle-member]').forEach(el => {
       el.addEventListener('click', () => {
         const m = el.dataset.toggleMember;
-        if (expDraft.splitWith.includes(m)) expDraft.splitWith = expDraft.splitWith.filter(x => x !== m);
-        else expDraft.splitWith.push(m);
+        if (expDraft.splitWith.includes(m)) {
+          expDraft.splitWith = expDraft.splitWith.filter(x => x !== m);
+          if (expDraft.splitLocked) delete expDraft.splitLocked[m];
+          if (splitKeypadFor === m) splitKeypadFor = null;
+        } else expDraft.splitWith.push(m);
         renderModal();
       });
     });
@@ -5783,6 +6025,7 @@ function renderModal() {
       selectAllBtn.addEventListener('click', () => {
         const allSelected = trip.members.length > 0 && trip.members.every(m => expDraft.splitWith.includes(m));
         expDraft.splitWith = allSelected ? [] : [...trip.members];
+        if (allSelected) { expDraft.splitLocked = {}; splitKeypadFor = null; }
         renderModal();
       });
     }
@@ -6311,7 +6554,7 @@ window.app = {
     let rowsHtml = '';
     myExpenses.forEach(e => {
       const splitMembers = e.splitWith.length > 0 ? e.splitWith : trip.members;
-      const myShare = e.amountVND / splitMembers.length;
+      const myShare = getMemberShare(e, memberName, trip.members);
       const isPayer = e.paidBy === memberName;
       rowsHtml += `<div style="padding:10px 0; border-bottom:1px solid var(--border);">
         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
@@ -6657,6 +6900,7 @@ window.app = {
           if (splitList.includes(oldName)) {
             ex.split_with = splitList.map(m => m === oldName ? newName : m).join(',');
           }
+          if (ex.split_amounts) ex.split_amounts = renameSplitAmountKey(ex.split_amounts, oldName, newName);
         });
       },
       async () => {
@@ -6669,6 +6913,9 @@ window.app = {
             amount: ex.amount,
             desc: ex.desc,
             split_with: ex.split_with,
+            split_amounts: ex.split_amounts || '',
+            // Phải gửi kèm currency: server ghi đè cột này, thiếu là mất đơn vị tiền của khoản chi
+            currency: ex.currency || '',
             date: ex.date,
             time: ex.time,
             category: ex.category,
@@ -6694,7 +6941,19 @@ window.app = {
     const isFund = expDraft.category === CATEGORY_FUND;
     // Khoản góp quỹ chỉ cộng cho người góp, không chia cho ai khác -
     // tận dụng cơ chế splitWith sẵn có bằng cách gán đúng 1 người là chính họ.
-    const splitWith = isFund ? [] : expDraft.splitWith;
+    let splitWith = isFund ? [] : expDraft.splitWith;
+    let splitAmountsJson = '';
+    if (!isFund && !isPayment && expDraft.splitMode === 'custom') {
+      const trip = getTripObjects().find(t => t.trip_id === activeTripId);
+      const st = calcDraftSplit(trip);
+      if (st.members.length === 0) { modal = 'addExpense'; showToast(t('split_err_pick')); renderModal(); return; }
+      if (!st.res.ok) { modal = 'addExpense'; showToast(t('split_err_mismatch')); renderModal(); return; }
+      const amounts = {};
+      st.members.forEach(m => { if (st.res.values[m] > 0) amounts[m] = st.res.values[m]; });
+      if (Object.keys(amounts).length === 0) { modal = 'addExpense'; showToast(t('split_err_pick')); renderModal(); return; }
+      splitAmountsJson = JSON.stringify(amounts);
+      splitWith = Object.keys(amounts);
+    }
     const expenseData = {
       expense_id: isEditing ? expDraft.id : uid(),
       trip_id: activeTripId,
@@ -6703,6 +6962,7 @@ window.app = {
       currency: expDraft.currency || '',
       desc: expDraft.desc.trim(),
       split_with: splitWith.join(','),
+      split_amounts: splitAmountsJson,
       date: expDraft.date,
       time: expDraft.time || '',
       category: expDraft.category || '',
