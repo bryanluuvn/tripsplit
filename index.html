@@ -531,9 +531,16 @@
   .amount-key.amount-key-op:active { background: #FFE6C7; }
   .amount-key.amount-key-eq { background: #FFF6EA; color: #D9822B; font-size: 18px; font-weight: 600; }
   .amount-key.amount-key-eq:active { background: #FFE6C7; }
-  .expr-result { font-size: 13px; font-weight: 600; text-align: right; margin-top: 6px; color: var(--accent-text); font-variant-numeric: tabular-nums; }
-  .expr-result:empty { display: none; }
+  .expr-result { font-size: 13px; font-weight: 600; text-align: right; color: var(--accent-text); font-variant-numeric: tabular-nums; }
   .expr-result.bad { color: var(--danger); }
+  /* Kết quả phép tính nằm trên dòng nhãn "Số tiền": dòng này luôn có sẵn nên chữ hiện ra không làm layout nhảy */
+  .label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 6px; line-height: 18px; }
+  .field .label-row label { margin: 0; line-height: 18px; }
+  .label-row .expr-result { line-height: 18px; white-space: nowrap; flex: none; }
+  /* Chỉ dùng cho dòng kết quả dưới ô nhập của máy tính (ô số tiền riêng) */
+  .split-row .expr-result { margin-top: 4px; }
+  .split-row .expr-result:empty { display: none; }
+  button.primary[data-err="1"] { background: var(--danger); border-color: var(--danger); }
   .amount-key {
     flex: 1; height: 48px; font-size: 18px; font-weight: 600;
     background: var(--surface-2); border: none; color: var(--text-primary);
@@ -2323,7 +2330,7 @@ function fmtSplitNumber(v, decimals) {
   const str = decimals === 0 ? String(Math.round(v)) : String(Math.round(v * 100) / 100);
   return formatAmountDisplay(str);
 }
-function amountKeypadHtml() {
+function amountKeypadHtml(doneInfo) {
   const k = (key, label, cls, extra) => `<button type="button" class="amount-key ${cls || ''}" data-keypad-key="${key}" ${extra || ''}>${label}</button>`;
   const op = (key, label, aria) => k(key, label, 'amount-key-op', `aria-label="${aria}"`);
   return `
@@ -2337,8 +2344,17 @@ function amountKeypadHtml() {
           <div class="amount-keypad-row">${k('4','4')}${k('5','5')}${k('6','6')}${op('sub', '−', 'trừ')}</div>
           <div class="amount-keypad-row">${k('1','1')}${k('2','2')}${k('3','3')}${op('add', '+', 'cộng')}</div>
           <div class="amount-keypad-row">${k('000','000')}${k('0','0')}${k('.','.')}${k('eq', '=', 'amount-key-eq', 'aria-label="kết quả"')}</div>
-          <button type="button" class="primary" data-keypad-key="done" style="width:100%; margin-top:0; height:44px;">${t('keypad_done')}</button>
+          <button type="button" class="primary" id="keypadDone" data-keypad-key="done" ${doneInfo && doneInfo.err ? 'data-err="1"' : ''} style="width:100%; margin-top:0; height:44px;">${escapeHtml(doneInfo && doneInfo.label ? doneInfo.label : t('keypad_done'))}</button>
         </div>`;
+}
+// Nhãn nút "Xong" của bàn phím số riêng: có biểu thức thì hiện kết quả ngay trên nút (không thêm dòng nào nên không giật)
+function splitDoneInfo(raw, decimals) {
+  const r = evalAmountExpr(raw);
+  if (!r.hasOp) return { label: '', err: false };
+  if (r.error === 'div0') return { label: t('expr_div_zero'), err: true };
+  const v = exprValue(raw, decimals);
+  if (isNaN(v)) return { label: '', err: false };
+  return { label: t('keypad_done') + ' · ' + fmtSplitNumber(v, decimals), err: v <= 0 };
 }
 function renderCustomSplitRows(trip) {
   const st = calcDraftSplit(trip);
@@ -2355,8 +2371,8 @@ function renderCustomSplitRows(trip) {
           <input type="text" class="split-input" data-split-input="${escapeHtml(m)}" inputmode="${precise ? 'decimal' : 'none'}" ${precise ? '' : 'readonly'} ${noTotal ? 'disabled' : ''}
             placeholder="${noTotal ? '' : escapeHtml(fmtSplitNumber(auto, st.decimals))}" value="${escapeHtml(formatExprDisplay(raw))}">
         </div>
-        <div class="expr-result ${exprResultInfo(raw, st.decimals).cls}" data-split-expr="${escapeHtml(m)}">${escapeHtml(exprResultInfo(raw, st.decimals).text)}</div>
-        ${splitKeypadFor === m ? amountKeypadHtml() : ''}
+        ${precise ? `<div class="expr-result ${exprResultInfo(raw, st.decimals).cls}" data-split-expr="${escapeHtml(m)}">${escapeHtml(exprResultInfo(raw, st.decimals).text)}</div>` : ''}
+        ${splitKeypadFor === m ? amountKeypadHtml(splitDoneInfo(raw, st.decimals)) : ''}
       </div>`;
   }).join('');
   return `
@@ -5772,12 +5788,14 @@ function renderModal() {
         </div>
       </div>` : ''}
       <div class="field">
-        <label>${formIconMoney()} ${t('amount_label')} ${isForeign ? `<span style="color:var(--text-muted); font-weight:400;">${t('amount_hint_unit_prefix')} ${escapeHtml(trip.foreignCurrency)})</span>` : ''}</label>
+        <div class="label-row">
+          <label>${formIconMoney()} ${t('amount_label')} ${isForeign ? `<span style="color:var(--text-muted); font-weight:400;">${t('amount_hint_unit_prefix')} ${escapeHtml(trip.foreignCurrency)})</span>` : ''}</label>
+          <span class="expr-result ${exprResultInfo(expDraft.amountInputRaw, splitDecimalsFor(expDraft.currency, trip.homeCurrency)).cls}" id="amountExpr">${escapeHtml(exprResultInfo(expDraft.amountInputRaw, splitDecimalsFor(expDraft.currency, trip.homeCurrency)).text)}</span>
+        </div>
         <div style="position:relative;">
           <input id="amountInput" type="text" inputmode="${hasPrecisePointer() ? 'decimal' : 'none'}" ${hasPrecisePointer() ? '' : 'readonly'} placeholder="${isForeign ? t('amount_placeholder_foreign') : t('amount_placeholder_vnd')}" value="${escapeHtml(formatExprDisplay(expDraft.amountInputRaw))}" class="amount-input-large" style="caret-color:var(--accent); cursor:${hasPrecisePointer() ? 'text' : 'pointer'}; padding-right:${expDraft.amount ? '92px' : '12px'}; ${expDraft.amount ? '' : 'border-color:var(--accent); background:var(--accent-bg);'}">
           <span style="position:absolute; top:50%; right:12px; transform:translateY(-50%); font-size:13px; font-weight:500; color:var(--text-muted); pointer-events:none; white-space:nowrap;" id="amountPreview">${expDraft.amount ? '≈' + fmtHome(isForeign ? parseFloat(expDraft.amount) * (parseFloat(trip.exchangeRate) || 0) : parseFloat(expDraft.amount), trip.homeCurrency) : ''}</span>
         </div>
-        <div class="expr-result ${exprResultInfo(expDraft.amountInputRaw, splitDecimalsFor(expDraft.currency, trip.homeCurrency)).cls}" id="amountExpr">${escapeHtml(exprResultInfo(expDraft.amountInputRaw, splitDecimalsFor(expDraft.currency, trip.homeCurrency)).text)}</div>
         ${amountKeypadOpen ? amountKeypadHtml() : ''}
       </div>
       <div class="field">
@@ -5959,6 +5977,12 @@ function renderModal() {
           else if (inp.readOnly) inp.value = '';
         }
       });
+      const doneBtn = document.getElementById('keypadDone');
+      if (doneBtn && splitKeypadFor) {
+        const di = splitDoneInfo((expDraft.splitLocked || {})[splitKeypadFor], st.decimals);
+        doneBtn.textContent = di.label || t('keypad_done');
+        if (di.err) doneBtn.setAttribute('data-err', '1'); else doneBtn.removeAttribute('data-err');
+      }
       overlay.querySelectorAll('[data-split-expr]').forEach(el => {
         const info = exprResultInfo((expDraft.splitLocked || {})[el.dataset.splitExpr], st.decimals);
         el.textContent = info.text; el.className = 'expr-result ' + info.cls;
@@ -6047,6 +6071,7 @@ function renderModal() {
         const decimals = splitDecimalsFor(expDraft.currency, trip.homeCurrency);
         let raw = target ? ((expDraft.splitLocked || {})[target] || '') : (expDraft.amountInputRaw || '');
         if (key === 'done') {
+          if (evalAmountExpr(raw).error) return; // chia cho 0: phải sửa lại, chưa cho chốt
           raw = collapseExpr(raw, decimals);
           if (target) { if (raw === '') delete expDraft.splitLocked[target]; else expDraft.splitLocked[target] = raw; }
           else { expDraft.amountInputRaw = raw; updateAmountFromRaw(); }
