@@ -426,6 +426,14 @@
     width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted);
     display: inline-block; flex-shrink: 0;
   }
+  .sync-dot.has-count {
+    width: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+    background: #F59E0B; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px;
+    text-align: center; cursor: pointer; animation: none;
+  }
+  .sync-dot.has-count.failed { background: var(--danger); }
+  .unsynced-item { padding: 10px 0; border-top: 1px solid var(--border); }
+  .unsynced-item:first-of-type { border-top: 0; }
   .sync-dot.ok { background: var(--success); }
   .sync-dot.error { background: var(--danger); }
   .sync-dot.offline { background: #F59E0B; animation: pulse-offline 2s infinite; }
@@ -2407,8 +2415,12 @@ async function savePendingOpsToDB() {
       req.onerror = () => reject(req.error);
       req.onsuccess = () => resolve();
     });
+    updateUnsyncedBadge();
+    return true;
   } catch (err) {
     console.warn('[Offline] Failed to save pending ops to IndexedDB:', err);
+    updateUnsyncedBadge();
+    return false; // báo cho người gọi biết KHÔNG ghi bền được (xem withSaving)
   }
 }
 
@@ -2495,59 +2507,17 @@ apiGet = async function() {
 
 // Modified apiPost with pending ops queue
 const originalApiPost = apiPost;
-let inflightOpKey = null; // op đang gửi dở (đã ghi trước vào pendingOps) - syncPendingOps không gửi trùng
+// Chế độ "thu thao tác": withSaving chạy sendRequest 1 lần ở chế độ này để THU các payload
+// (không gửi mạng), rồi ghi bền chúng vào IndexedDB NGAY lúc bấm Lưu. Việc gửi lên server
+// sau đó do syncPendingOps() làm tuần tự từ danh sách bền này.
+let captureOps = null;
+let captureBusy = 0; // số lần lưu đang trong giai đoạn thu + ghi bền
+
 apiPost = async function(payload) {
-  const key = JSON.stringify(payload);
-  // Còn thao tác cũ chưa gửi được (đang offline/lỗi mạng): thao tác mới phải xếp
-  // SAU chúng, không được gửi vượt lên (vd sửa 1 record trước khi record đó được thêm).
-  if (pendingOps.length > 0 && !pendingOps.some(op => JSON.stringify(op) === key)) {
-    pendingOps.push(payload);
-    await savePendingOpsToDB();
-    setSyncDot('error');
-    scheduleSyncRetry();
-    return { ok: true };
-  }
-  // Ghi trước (write-ahead) vào IndexedDB TRƯỚC khi gửi: nếu app bị tắt/đóng băng
-  // giữa chừng (khóa màn hình, chuyển app...), lần mở sau vẫn gửi lại được thay vì mất record.
-  if (!pendingOps.some(op => JSON.stringify(op) === key)) {
-    pendingOps.push(payload);
-    await savePendingOpsToDB();
-  }
-  inflightOpKey = key;
-  try {
-    const result = await originalApiPost(payload);
-    // Success: remove this op from pending queue
-    pendingOps = pendingOps.filter(op => JSON.stringify(op) !== key);
-    await savePendingOpsToDB();
-    inflightOpKey = null;
-    return result;
-  } catch (err) {
-    inflightOpKey = null;
-    if (err.isValidationError) {
-      pendingOps = pendingOps.filter(op => JSON.stringify(op) !== key);
-      await savePendingOpsToDB();
-    }
-    if (err.isValidationError) {
-      // Backend đã từ chối rõ ràng (dữ liệu không hợp lệ) - thử lại vô ích, cứ
-      // để lỗi bay lên cho processQueue() tự rollback + báo lỗi thật cho người
-      // dùng ngay, KHÔNG queue lại để retry (khác với lỗi mạng).
-      console.warn('[Offline] Validation error, not retrying:', payload, err.message);
-      throw err;
-    }
-    console.warn('[Offline] Network error, queueing operation:', payload);
-    // Lỗi mạng (hoặc không rõ loại) - queue lại để thử lại sau, vẫn báo optimistic
-    // success cho UI cập nhật ngay, đúng tinh thần offline-first.
-    if (!pendingOps.find(op => JSON.stringify(op) === JSON.stringify(payload))) {
-      pendingOps.push(payload);
-      // Lưu ngay vào IndexedDB - nếu người dùng reload/tắt app trước khi có mạng
-      // lại, thao tác này vẫn còn, không mất im lặng như trước.
-      await savePendingOpsToDB();
-    }
-    setSyncDot('error');
-    scheduleSyncRetry();
-    // Return fake success to let UI update optimistically
-    return { ok: true };
-  }
+  if (captureOps) { captureOps.push(payload); return { ok: true }; }
+  // Gọi trực tiếp (chia sẻ, xuất Sheets, lấy QR...): cần kết quả thật từ server nên
+  // KHÔNG giả thành công khi lỗi - để lỗi bay lên cho nơi gọi tự báo người dùng.
+  return await originalApiPost(payload);
 };
 
 // Sync pending operations when back online
@@ -2587,57 +2557,74 @@ function cancelSyncRetry() {
   syncRetryAttempt = 0;
 }
 
+let syncRerun = false;
+let syncHadFailureSinceOk = false;
+
+function removePendingOp(op) {
+  const i = pendingOps.indexOf(op);
+  if (i >= 0) pendingOps.splice(i, 1);
+}
+
+// Gửi lần lượt các thao tác trong pendingOps (danh sách BỀN, đúng thứ tự người dùng thao
+// tác). Thao tác chỉ bị gỡ khỏi danh sách SAU KHI server xác nhận. Lỗi mạng/server bận:
+// dừng, giữ nguyên, tự thử lại. Server từ chối rõ ràng: chuyển sang danh sách "Chưa lưu
+// được" (failedOps) để người dùng xem và Thêm lại, KHÔNG xóa im lặng.
 async function syncPendingOps() {
   if (pendingOps.length === 0) { cancelSyncRetry(); return; }
-  if (syncInProgress) return; // tránh chạy chồng nếu 'online' và lịch thử lại kích hoạt gần như cùng lúc
+  if (syncInProgress) { syncRerun = true; return; } // đang gửi: vòng lặp sẽ tự nhặt thao tác mới
   syncInProgress = true;
-  
   try {
-    console.log(`[Offline] Syncing ${pendingOps.length} pending operations... (attempt ${syncRetryAttempt + 1})`);
-    const opsToSync = [...pendingOps];
+    const rejected = [];
+    let sentAny = false;
     let hadFailure = false;
-    
-    for (const op of opsToSync) {
-      if (inflightOpKey && JSON.stringify(op) === inflightOpKey) continue; // đang được gửi bởi hàng đợi chính
-      try {
-        await originalApiPost(op);
-        pendingOps = pendingOps.filter(o => JSON.stringify(o) !== JSON.stringify(op));
-        await savePendingOpsToDB(); // cập nhật lại danh sách đã lưu, bớt dần theo từng op thành công
-        console.log('[Offline] Synced:', op.action);
-      } catch (err) {
-        if (err.isValidationError) {
-          // Backend đã từ chối rõ ràng - KHÔNG có ích gì khi thử lại với đúng dữ
-          // liệu này. Bỏ khỏi hàng đợi luôn, báo lỗi thật cho người dùng thay vì
-          // âm thầm thử lại vô ích tới khi hết lượt.
-          console.warn('[Offline] Validation error, dropping from queue:', op.action, err.message);
-          pendingOps = pendingOps.filter(o => JSON.stringify(o) !== JSON.stringify(op));
+    do {
+      syncRerun = false;
+      while (pendingOps.length > 0) {
+        const op = pendingOps[0];
+        try {
+          await originalApiPost(op);
+          removePendingOp(op);
+          sentAny = true;
           await savePendingOpsToDB();
-          showToast(t('sync_validation_error_prefix') + ' ' + err.message);
-          continue; // vẫn tiếp tục thử các op còn lại trong hàng đợi, không break
+        } catch (err) {
+          if (err.isValidationError) {
+            console.warn('[Offline] Validation error, moved to failed list:', op.action, err.message);
+            removePendingOp(op);
+            recordFailedOp(op, err);
+            rejected.push(err.message);
+            await savePendingOpsToDB();
+            continue;
+          }
+          console.warn('[Offline] Failed to sync:', op.action, err);
+          hadFailure = true;
+          syncHadFailureSinceOk = true;
+          break; // giữ nguyên thao tác này và các thao tác sau, thử lại sau
         }
-        console.warn('[Offline] Failed to sync:', op.action, err);
-        hadFailure = true;
-        // Keep op in queue to retry later
-        break;
       }
+      if (hadFailure) break;
+    } while (syncRerun);
+
+    if (rejected.length > 0) {
+      showToast(t('sync_validation_error_prefix') + ' ' + rejected[0] + (rejected.length > 1 ? ` (+${rejected.length - 1})` : '') +
+        (appLang === 'vi' ? ' — xem mục "Chưa lưu được" (bấm vào số trên header).' : ' — see "Not saved" (tap the number in the header).'));
     }
-    
-    // After syncing, refresh data from server
-    if (pendingOps.length === 0) {
-      console.log('[Offline] All ops synced, refreshing data...');
-      cancelSyncRetry();
-      setSyncDot('ok');
-      await refreshData(false);
-      showToast(t('sync_done') || 'Sync complete');
-    } else if (hadFailure) {
-      // Vẫn còn thao tác chưa gửi được - tự lên lịch thử lại (tối đa 3 lần),
-      // không chờ người dùng phải tự bấm nút đồng bộ hay chờ trình duyệt báo 'online'.
+    if (hadFailure) {
       setSyncDot('error');
       scheduleSyncRetry();
+    } else if (pendingOps.length === 0) {
+      cancelSyncRetry();
+      setSyncDot('ok');
+      const recovered = syncHadFailureSinceOk && sentAny;
+      syncHadFailureSinceOk = false;
+      await refreshData(false); // lấy dữ liệu thật từ server 1 lần sau khi gửi hết
+      if (recovered) showToast(t('sync_done') || 'Sync complete');
     }
+    updateUnsyncedBadge();
   } finally {
     syncInProgress = false;
   }
+  // Có thao tác mới được thêm trong lúc đang gửi/refresh -> chạy tiếp ngay
+  if (syncRerun && pendingOps.length > 0) { syncRerun = false; return syncPendingOps(); }
 }
 
 // Online/Offline event listeners
@@ -2651,6 +2638,22 @@ window.addEventListener('online', () => {
 window.addEventListener('offline', () => {
   console.log('[Offline] Gone offline');
   setSyncDot('offline');
+});
+
+// Cảnh báo khi đóng/tải lại trang lúc còn thay đổi chưa gửi lên server
+window.addEventListener('beforeunload', (e) => {
+  if (pendingOps.length > 0 || captureBusy > 0) {
+    e.preventDefault();
+    e.returnValue = '';
+    return '';
+  }
+});
+// Quay lại app (mở khóa màn hình, chuyển tab về) mà còn thay đổi chưa gửi: thử gửi ngay
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && pendingOps.length > 0) {
+    cancelSyncRetry();
+    syncPendingOps();
+  }
 });
 
 // Register Service Worker for offline asset caching
@@ -2796,6 +2799,76 @@ let loadError = null;
 let pollTimer = null;
 let toastTimer = null;
 
+// ===== Thay đổi chưa đồng bộ / chưa lưu được =====
+// failedOps: thao tác bị server TỪ CHỐI rõ ràng (vd chuyến đi đã bị xóa ở máy khác). Không
+// xóa im lặng: giữ lại đủ nội dung + lý do để người dùng Thêm lại hoặc Bỏ. Lưu theo workspace
+// trong localStorage (nhỏ, không đụng cấu trúc IndexedDB).
+let failedOps = [];
+let lastSyncState = 'loading';
+const FAILED_OPS_MAX = 50;
+
+function failedOpsKey() { return 'tripsplit_failed_ops_' + getOfflineCacheKey(); }
+function loadFailedOps() {
+  try {
+    const raw = localStorage.getItem(failedOpsKey());
+    failedOps = raw ? (JSON.parse(raw) || []) : [];
+  } catch (e) { failedOps = []; }
+}
+function saveFailedOps() {
+  try { localStorage.setItem(failedOpsKey(), JSON.stringify(failedOps)); } catch (e) { /* đầy bộ nhớ: bỏ qua, vẫn còn trong RAM */ }
+}
+function recordFailedOp(op, err) {
+  const copy = JSON.parse(JSON.stringify(op));
+  let retryable = true;
+  // Ảnh/QR dạng base64 rất nặng: không giữ lại trong danh sách (chỉ giữ phần chữ để người dùng nhập lại)
+  if (copy.qr_data) { delete copy.qr_data; retryable = false; }
+  if (copy.receipt_data) { delete copy.receipt_data; copy.receipt_mime = undefined; }
+  failedOps.push({
+    id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    op: copy, retryable, error: String((err && err.message) || err || ''), at: Date.now(),
+  });
+  if (failedOps.length > FAILED_OPS_MAX) failedOps = failedOps.slice(-FAILED_OPS_MAX);
+  saveFailedOps();
+  updateUnsyncedBadge();
+}
+
+function describeOp(op) {
+  const vi = appLang === 'vi';
+  const src = (op.action === 'restoreExpense' && op.full_data) ? op.full_data : op;
+  const amt = (src.amount !== undefined && src.amount !== '' && !isNaN(Number(src.amount)))
+    ? ' · ' + Number(src.amount).toLocaleString(numLocale()) + (src.currency ? ' ' + src.currency : '') : '';
+  switch (op.action) {
+    case 'addExpense': return (vi ? 'Thêm chi tiêu: ' : 'Add expense: ') + (op.desc || '—') + amt;
+    case 'editExpense': return (vi ? 'Sửa chi tiêu: ' : 'Edit expense: ') + (op.desc || '—') + amt;
+    case 'restoreExpense': return (vi ? 'Khôi phục chi tiêu: ' : 'Restore expense: ') + (src.desc || '—') + amt;
+    case 'deleteExpense': return vi ? 'Xóa chi tiêu' : 'Delete expense';
+    case 'createTrip': return (vi ? 'Tạo chuyến đi: ' : 'Create trip: ') + (op.trip_name || '');
+    case 'renameTrip': return (vi ? 'Đổi tên chuyến đi: ' : 'Rename trip: ') + (op.trip_name || '');
+    case 'deleteTrip': return vi ? 'Xóa chuyến đi' : 'Delete trip';
+    case 'restoreTrip': return vi ? 'Khôi phục chuyến đi' : 'Restore trip';
+    case 'updateTripMembers': return vi ? 'Cập nhật thành viên' : 'Update members';
+    case 'setTripCurrency': return vi ? 'Đổi tiền tệ / tỉ giá' : 'Change currency / rate';
+    case 'setTripArchived': return vi ? 'Lưu trữ / bỏ lưu trữ chuyến đi' : 'Archive / unarchive trip';
+    case 'setTripQR': return vi ? 'Cập nhật mã QR' : 'Update payment QR';
+    default: return String(op.action || '');
+  }
+}
+
+function unsyncedCount() { return pendingOps.length + failedOps.length; }
+
+// Cập nhật chấm trạng thái ở header: khi có thay đổi chưa gửi được / bị từ chối, chấm biến
+// thành số đếm (cam = chưa gửi, đỏ = có thay đổi bị từ chối); bấm vào để xem và xử lý.
+function updateUnsyncedBadge() {
+  setSyncDot(lastSyncState);
+}
+
+function requestPersistentStorage() {
+  // Xin trình duyệt KHÔNG tự xóa dữ liệu của app khi thiếu dung lượng (có thể bị từ chối, vô hại)
+  try {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  } catch (e) { /* bỏ qua */ }
+}
+
 function setSyncDot(state) {
   const dot = document.getElementById('syncDot');
   if (!dot) return;
@@ -2814,6 +2887,23 @@ function setSyncDot(state) {
     title = t('offline_title');
   }
   
+  lastSyncState = state;
+  const failed = failedOps.length;
+  const pending = pendingOps.length;
+  // Số đếm chỉ hiện khi có thay đổi bị từ chối, hoặc còn thay đổi chưa gửi được (lỗi/offline) -
+  // không nhấp nháy mỗi lần lưu bình thường.
+  const showCount = failed > 0 || (pending > 0 && (state === 'error' || state === 'offline'));
+  if (showCount) {
+    className += failed > 0 ? ' has-count failed' : ' has-count';
+    dot.textContent = String(failed + pending);
+    title = (appLang === 'vi'
+      ? `${pending} thay đổi chưa gửi${failed ? `, ${failed} chưa lưu được` : ''} — bấm để xem`
+      : `${pending} unsent${failed ? `, ${failed} not saved` : ''} — tap to review`);
+    dot.onclick = () => window.app.openUnsynced();
+  } else {
+    dot.textContent = '';
+    dot.onclick = null;
+  }
   dot.className = className;
   dot.title = title;
 }
@@ -4374,35 +4464,7 @@ function render() {
 // (dễ về sai thứ tự, ghi đè nhau trên Sheet). Thay vào đó, mỗi request được đẩy
 // vào hàng đợi và xử lý tuần tự từng cái một. Sau khi queue trống, mới refresh
 // 1 lần để lấy đúng dữ liệu thật từ Sheet — không refresh liên tục giữa chừng.
-const requestQueue = [];
-let queueProcessing = false;
-function hasUnsyncedWork() { return queueProcessing || requestQueue.length > 0 || pendingOps.length > 0; }
-
-async function processQueue() {
-  if (queueProcessing) return;
-  queueProcessing = true;
-  let firstError = null;
-
-  while (requestQueue.length > 0) {
-    const { sendRequest } = requestQueue.shift();
-    try {
-      await sendRequest();
-      setSyncDot('ok');
-    } catch (err) {
-      // Server từ chối rõ ràng đúng request này. KHÔNG hoàn tác/xóa cả hàng đợi như
-      // trước (làm mất luôn các record thêm liền sau đó dù chúng hợp lệ) - chỉ ghi
-      // nhận lỗi, tiếp tục gửi các request còn lại; dữ liệu thật từ server (refreshData
-      // bên dưới) sẽ tự loại bỏ record bị từ chối khỏi màn hình.
-      if (!firstError) firstError = err;
-      setSyncDot('error');
-    }
-  }
-
-  queueProcessing = false;
-  if (firstError) showToast(t('sync_undo_error_prefix') + ' ' + firstError.message);
-  // Chỉ refresh 1 lần sau khi toàn bộ queue trống
-  if (requestQueue.length === 0) refreshData(false);
-}
+function hasUnsyncedWork() { return captureBusy > 0 || pendingOps.length > 0; }
 
 // Deep clone dùng structuredClone() nếu trình duyệt hỗ trợ (nhanh hơn, xử lý
 // đúng nhiều kiểu dữ liệu hơn JSON.stringify - vd Date, không lỗi với vòng lặp
@@ -4415,21 +4477,46 @@ function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
 
-async function withSaving(applyLocal, sendRequest) {
-  dataMutationSeq++; // đánh dấu có thay đổi cục bộ: refresh đang chạy dở sẽ bị coi là cũ
-  // Chụp snapshot TRƯỚC khi applyLocal (để có thể hoàn tác đúng về trạng thái này nếu lỗi)
-  const snapshotTrips = deepClone(rawTrips);
-  const snapshotExpenses = deepClone(rawExpenses);
+// Mọi thao tác ghi đi theo đường: áp dụng cục bộ + render NGAY -> THU thao tác -> ghi bền vào
+// IndexedDB -> gửi tuần tự (syncPendingOps). Từ lúc bấm Lưu tới lúc thao tác nằm trong bộ nhớ
+// máy chỉ mất vài mili giây (trước đây có thể vài giây nếu xếp sau các request chậm).
+let captureChain = Promise.resolve();
 
+function withSaving(applyLocal, sendRequest) {
+  dataMutationSeq++; // đánh dấu có thay đổi cục bộ: refresh đang chạy dở sẽ bị coi là cũ
   if (applyLocal) applyLocal();
   render();
   setSyncDot('loading');
-
-  // IMPORTANT: Save to offline storage immediately so data persists if page is refreshed
-  await saveOffline(rawTrips, rawExpenses);
-
-  requestQueue.push({ sendRequest, snapshotTrips, snapshotExpenses });
-  processQueue(); // không await — chạy ngầm, không chặn UI
+  captureBusy++;
+  // Xếp hàng tuần tự để thứ tự thao tác luôn đúng như người dùng làm
+  captureChain = captureChain.then(async () => {
+    const ops = [];
+    captureOps = ops;
+    try {
+      await sendRequest(); // chỉ thu payload, chưa gửi mạng (xem apiPost)
+    } catch (err) {
+      console.warn('[withSaving] capture failed:', err);
+    } finally {
+      captureOps = null;
+    }
+    // Lưu trạng thái cục bộ để mở lại app vẫn thấy ngay record vừa thêm
+    await saveOffline(rawTrips, rawExpenses);
+    if (ops.length > 0) {
+      pendingOps.push(...ops);
+      const ok = await savePendingOpsToDB();
+      if (!ok) {
+        showToast(appLang === 'vi'
+          ? 'Cảnh báo: không lưu được dữ liệu tạm trên máy. Hãy giữ app mở cho tới khi đồng bộ xong.'
+          : 'Warning: could not save a local backup. Keep the app open until sync finishes.');
+      }
+    }
+  }).catch(err => {
+    console.error('[withSaving] unexpected error:', err);
+  }).then(() => {
+    captureBusy--;
+    syncPendingOps();
+  });
+  return captureChain;
 }
 
 function handleAction(e) {
@@ -5089,6 +5176,40 @@ function renderModal() {
     </div>`;
   }
 
+  if (modal === 'unsynced') {
+    const vi = appLang === 'vi';
+    const pendList = pendingOps.slice(0, 10).map(op => `<div class="unsynced-item" style="font-size:13.5px;">${escapeHtml(describeOp(op))}</div>`).join('');
+    const pendMore = pendingOps.length > 10 ? `<div style="font-size:12px; color:var(--text-muted); padding-top:6px;">+${pendingOps.length - 10} ${vi ? 'thay đổi khác' : 'more'}</div>` : '';
+    const pendBlock = pendingOps.length > 0 ? `
+      <div style="margin-bottom:16px;">
+        <div style="font-size:11px; color:var(--text-muted); font-weight:600; text-transform:uppercase; letter-spacing:0.08em; margin-bottom:4px;">${vi ? 'Đang chờ gửi lên' : 'Waiting to be sent'} (${pendingOps.length})</div>
+        ${pendList}${pendMore}
+        <button class="primary" style="width:100%; margin-top:10px;" onclick="window.app.retryPendingNow()">${vi ? 'Gửi lại ngay' : 'Send now'}</button>
+      </div>` : '';
+    const failBlock = failedOps.length > 0 ? `
+      <div>
+        <div style="font-size:11px; color:var(--danger); font-weight:600; text-transform:uppercase; letter-spacing:0.08em; margin-bottom:4px;">${vi ? 'Chưa lưu được' : 'Not saved'} (${failedOps.length})</div>
+        ${failedOps.map(f => `
+          <div class="unsynced-item">
+            <div style="font-size:13.5px; font-weight:600;">${escapeHtml(describeOp(f.op))}</div>
+            <div style="font-size:12px; color:var(--text-muted); margin:2px 0 8px;">${vi ? 'Lý do' : 'Reason'}: ${escapeHtml(f.error || '—')}${f.retryable ? '' : (vi ? ' · không thể thêm lại (ảnh QR), hãy chọn lại ảnh' : ' · cannot re-add (QR image), pick the image again')}</div>
+            <div class="row" style="gap:8px;">
+              ${f.retryable ? `<button class="primary" style="padding:6px 12px; font-size:12.5px;" onclick="window.app.retryFailedOp('${f.id}')">${vi ? 'Thêm lại' : 'Add again'}</button>` : ''}
+              <button style="padding:6px 12px; font-size:12.5px;" onclick="window.app.discardFailedOp('${f.id}')">${vi ? 'Bỏ' : 'Discard'}</button>
+            </div>
+          </div>`).join('')}
+      </div>` : '';
+    const emptyBlock = (pendingOps.length === 0 && failedOps.length === 0)
+      ? `<p style="color:var(--text-secondary); font-size:14px; margin:8px 0 4px;">${vi ? 'Tất cả thay đổi đã được đồng bộ ✓' : 'Everything is synced ✓'}</p>` : '';
+    overlay.innerHTML = `<div class="modal" style="max-width:420px; max-height:85vh; overflow:auto;">
+      <div class="row" style="justify-content:space-between; align-items:flex-start; margin-bottom:12px;">
+        <h2 style="margin:0;">${vi ? 'Thay đổi chưa đồng bộ' : 'Unsynced changes'}</h2>
+        <button class="icon-btn" onclick="window.app.closeModal()" aria-label="${t('aria_close')}">✕</button>
+      </div>
+      ${pendBlock}${failBlock}${emptyBlock}
+    </div>`;
+  }
+
   if (modal === 'accountSwitch') {
     overlay.innerHTML = `<div class="modal" style="max-width:360px;">
       <div class="row" style="justify-content:space-between; align-items:flex-start; margin-bottom:14px;">
@@ -5711,12 +5832,19 @@ window.app = {
       btn.style.animation = 'spin 0.8s linear infinite';
       btn.disabled = true;
     }
+    if (pendingOps.length > 0) {
+      // Còn thay đổi chưa gửi: gửi trước (xong sẽ tự tải lại dữ liệu), rồi mới tải lại
+      cancelSyncRetry();
+      await syncPendingOps();
+    }
     await refreshData(false);
     if (btn) {
       btn.style.animation = '';
       btn.disabled = false;
     }
-    showToast(t('sync_done'));
+    showToast(pendingOps.length > 0
+      ? (appLang === 'vi' ? `Còn ${pendingOps.length} thay đổi chưa gửi được` : `${pendingOps.length} change(s) still unsent`)
+      : t('sync_done'));
   },
 
   // Khi mở app dạng "Add to Home Screen" (PWA standalone), không có thanh trình
@@ -5927,6 +6055,42 @@ window.app = {
     render();
   },
 
+  openUnsynced() { modal = 'unsynced'; render(); },
+
+  async retryPendingNow() {
+    cancelSyncRetry();
+    showToast(appLang === 'vi' ? 'Đang gửi lại...' : 'Sending...');
+    await syncPendingOps();
+    if (modal === 'unsynced') render();
+  },
+
+  retryFailedOp(id) {
+    const i = failedOps.findIndex(f => f.id === id);
+    if (i < 0) return;
+    const f = failedOps[i];
+    if (!f.retryable) return;
+    const op = f.op;
+    dataMutationSeq++;
+    // Hiện lại record trên màn hình (server đã bỏ khỏi dữ liệu thật khi từ chối)
+    const { action, ...fields } = op;
+    if (action === 'addExpense' && !rawExpenses.some(e => e.expense_id === op.expense_id)) rawExpenses.push({ ...fields });
+    if (action === 'createTrip' && !rawTrips.some(t => t.trip_id === op.trip_id)) rawTrips.push({ ...fields });
+    failedOps.splice(i, 1);
+    saveFailedOps();
+    pendingOps.push(op);
+    savePendingOpsToDB();
+    saveOffline(rawTrips, rawExpenses);
+    render();
+    syncPendingOps();
+  },
+
+  discardFailedOp(id) {
+    failedOps = failedOps.filter(f => f.id !== id);
+    saveFailedOps();
+    updateUnsyncedBadge();
+    if (modal === 'unsynced') render();
+  },
+
   async confirmAccountSwitch() {
     const input = document.getElementById('accountSwitchInput');
     const name = input ? input.value.trim() : '';
@@ -5935,7 +6099,7 @@ window.app = {
     if (name === WORKSPACE_ID) { modal = null; render(); return; }
     // Thao tác chưa đồng bộ chỉ lưu payload, workspace được gắn lúc gửi (apiPost) -
     // đổi người dùng lúc này sẽ gửi nhầm thao tác của người cũ sang người mới.
-    if (pendingOps.length > 0 || requestQueue.length > 0) { showToast(t('account_switch_busy')); return; }
+    if (pendingOps.length > 0 || captureBusy > 0) { showToast(t('account_switch_busy')); return; }
 
     const btn = document.getElementById('accountSwitchBtn');
     if (btn) btn.disabled = true;
@@ -6468,9 +6632,12 @@ function startTripShareApp(token) {
 
     // Khôi phục thao tác chưa kịp đồng bộ từ phiên trước (guest cũng có thể thêm
     // chi tiêu) - xem giải thích chi tiết ở startApp().
+    loadFailedOps();
+    updateUnsyncedBadge();
+    requestPersistentStorage();
     const restoredOps = await loadPendingOpsFromDB();
     if (restoredOps.length > 0) {
-      pendingOps = restoredOps;
+      pendingOps = [...restoredOps, ...pendingOps.filter(o => !restoredOps.includes(o))];
       await syncPendingOps();
       if (pendingOps.length > 0) return;
     }
@@ -6501,6 +6668,9 @@ function startApp(workspaceId) {
   tripOrder = savedOrder ? JSON.parse(savedOrder) : [];
 
   document.getElementById('app').innerHTML = '';
+  loadFailedOps();
+  updateUnsyncedBadge();
+  requestPersistentStorage();
   
   // 🚀 OPTIMIZATION: Load cached data immediately, then fetch fresh
   loadOffline().then(async cachedData => {
@@ -6530,7 +6700,8 @@ function startApp(workspaceId) {
     // sẽ âm thầm ghi đè lên, coi như mất thay đổi của người dùng mà không ai biết.
     const restoredOps = await loadPendingOpsFromDB();
     if (restoredOps.length > 0) {
-      pendingOps = restoredOps;
+      // Gộp (không ghi đè): người dùng có thể đã thêm record trong lúc đang nạp
+      pendingOps = [...restoredOps, ...pendingOps.filter(o => !restoredOps.includes(o))];
       console.log(`[Offline] Restored ${restoredOps.length} pending operation(s) from previous session`);
       await syncPendingOps(); // tự gọi refreshData(false) ở cuối nếu đồng bộ hết thành công
       if (pendingOps.length > 0) {
