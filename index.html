@@ -157,7 +157,7 @@
   }
   .label { font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
 
-  input, select {
+  input, select, textarea.desc-input {
     height: 44px;
     border: 1.5px solid transparent;
     border-radius: var(--radius-sm);
@@ -170,7 +170,12 @@
     font-family: inherit;
   }
   input::placeholder { color: var(--text-muted); }
-  input:focus, select:focus { outline: none; border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-bg); }
+  textarea.desc-input::placeholder { color: var(--text-muted); }
+  textarea.desc-input {
+    height: 44px; min-height: 44px; padding: 10px 12px; line-height: 1.4; resize: none; overflow-y: hidden;
+    display: block; box-sizing: border-box; min-width: 0;
+  }
+  input:focus, select:focus, textarea.desc-input:focus { outline: none; border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-bg); }
 
   button {
     height: 44px;
@@ -5978,8 +5983,8 @@ function renderModal() {
       </div>
       <div class="field">
         <label>${formIconNote()} ${t('desc_label')}</label>
-        <div class="row" style="gap:8px; align-items:center;">
-          <input id="descInput" placeholder="${t('desc_placeholder')}" value="${escapeHtml(expDraft.desc)}" style="flex:1;">
+        <div class="row" style="gap:8px; align-items:flex-start;">
+          <textarea id="descInput" class="desc-input" rows="1" enterkeyhint="done" placeholder="${t('desc_placeholder')}" style="flex:1;">${escapeHtml(expDraft.desc)}</textarea>
           ${expDraft.receiptPreview ? `
             <div style="position:relative; width:40px; height:40px; flex-shrink:0;">
               <img id="receiptThumb" src="${isValidReceiptUrl(expDraft.receiptPreview) ? escapeHtml(expDraft.receiptPreview) : ''}" style="width:40px; height:40px; object-fit:cover; border-radius:var(--radius-sm); border:1px solid var(--border); cursor:pointer; display:block;">
@@ -6358,7 +6363,22 @@ function renderModal() {
       });
     });
 
-    document.getElementById('descInput').addEventListener('input', e => expDraft.desc = e.target.value);
+    // Ô mô tả: mặc định 1 dòng, gõ dài thì tự cao thêm (tối đa ~5 dòng rồi mới cuộn).
+    // Vẫn là 1 đoạn liền: Enter không xuống dòng, ký tự xuống dòng khi dán được đổi thành dấu cách.
+    const descEl = document.getElementById('descInput');
+    const fitDesc = () => {
+      descEl.style.height = 'auto';
+      const maxH = 5 * 22.4 + 20; // ~5 dòng (16px x 1.4) + padding
+      descEl.style.height = Math.min(descEl.scrollHeight, maxH) + 'px';
+      descEl.style.overflowY = descEl.scrollHeight > maxH ? 'auto' : 'hidden';
+    };
+    descEl.addEventListener('input', e => {
+      if (/[\r\n]/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*[\r\n]+\s*/g, ' ');
+      expDraft.desc = e.target.value;
+      fitDesc();
+    });
+    descEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); descEl.blur(); } });
+    fitDesc();
     const categorySelect = document.getElementById('categorySelect');
     if (categorySelect) categorySelect.addEventListener('change', e => { expDraft.category = e.target.value; renderModal(); });
     overlay.querySelectorAll('[data-set-expense-tab]').forEach(el => {
