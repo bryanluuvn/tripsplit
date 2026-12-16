@@ -527,12 +527,10 @@
   .amount-keypad { margin-top: 10px; }
   .amount-keypad-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
   .amount-key-span2 { grid-column: span 2; }
-  .amount-keypad .amount-key:not(.amount-key-utility):not(.amount-key-op):not(.amount-key-eq) { background: var(--surface); border: 1px solid var(--border-strong); font-size: 20px; font-weight: 700; }
-  .amount-keypad .amount-key:not(.amount-key-utility):not(.amount-key-op):not(.amount-key-eq):active { background: var(--accent-bg); }
-  .amount-key.amount-key-op { background: #E9EDF3; color: #4B5668; font-size: 18px; font-weight: 600; }
-  .amount-key.amount-key-op:active { background: #D5DBE5; }
-  .amount-key.amount-key-eq { background: #E9EDF3; color: #D9770E; font-size: 20px; font-weight: 700; }
-  .amount-key.amount-key-eq:active { background: #D5DBE5; }
+  .amount-key.amount-key-op { background: #FFF6EA; color: #D9822B; font-size: 18px; font-weight: 500; }
+  .amount-key.amount-key-op:active { background: #FFE6C7; }
+  .amount-key.amount-key-eq { background: #FFF6EA; color: #D9822B; font-size: 18px; font-weight: 600; }
+  .amount-key.amount-key-eq:active { background: #FFE6C7; }
   .expr-result { font-size: 13px; font-weight: 600; text-align: right; margin-top: 6px; color: var(--accent-text); font-variant-numeric: tabular-nums; }
   .expr-result:empty { display: none; }
   .expr-result.bad { color: var(--danger); }
