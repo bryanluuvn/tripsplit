@@ -527,10 +527,10 @@
   .amount-keypad { margin-top: 10px; }
   .amount-keypad-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 8px; }
   .amount-key-span2 { grid-column: span 2; }
-  .amount-key-op { background: var(--accent-bg); color: var(--accent-text); font-size: 22px; font-weight: 500; }
-  .amount-key-op:active { background: var(--accent); color: #fff; }
-  .amount-key-eq { background: var(--accent); color: #fff; font-size: 22px; font-weight: 500; }
-  .amount-key-eq:active { opacity: .85; }
+  .amount-key.amount-key-op { background: #FFF1E0; color: #C2570C; font-size: 22px; font-weight: 600; }
+  .amount-key.amount-key-op:active { background: #F59E3F; color: #fff; }
+  .amount-key.amount-key-eq { background: #F28B1F; color: #fff; font-size: 22px; font-weight: 600; }
+  .amount-key.amount-key-eq:active { background: #D9770E; }
   .expr-result { font-size: 13px; font-weight: 600; text-align: right; margin-top: 6px; color: var(--accent-text); font-variant-numeric: tabular-nums; }
   .expr-result:empty { display: none; }
   .expr-result.bad { color: var(--danger); }
@@ -755,7 +755,7 @@ const APP_TRANSLATIONS = {
     deselect_all_btn: 'Bỏ chọn tất cả',
     edit_link: 'Sửa',
     keypad_done: 'Xong',
-    keypad_clear: 'C',
+    keypad_clear: 'Xóa hết',
     aria_backspace: 'Xóa 1 ký tự',
     btn_save_expense: 'Lưu chi tiêu',
     tip_balance: "Muc Tong quan tung nguoi cho thay so du thuc te.",
@@ -1100,7 +1100,7 @@ const APP_TRANSLATIONS = {
     deselect_all_btn: 'Deselect all',
     edit_link: 'Edit',
     keypad_done: 'Done',
-    keypad_clear: 'C',
+    keypad_clear: 'Clear all',
     aria_backspace: 'Delete last digit',
     btn_save_expense: 'Save expense',
     tip_balance: "Check Per-person overview to see real balance after each share.",
