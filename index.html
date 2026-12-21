@@ -552,9 +552,28 @@
   .extra-cur-del { width: 30px; height: 30px; flex: none; border: none; background: transparent; color: var(--text-muted); font-size: 15px; cursor: pointer; border-radius: 50%; padding: 0; }
   .extra-cur-add { border: 1.5px dashed var(--border-strong); background: transparent; color: var(--accent-text); font-size: 13px; font-weight: 600; border-radius: var(--radius-sm); height: 36px; width: 100%; cursor: pointer; }
   .rate-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-height: 34px; font-size: 13px; color: var(--text-secondary); }
-  .rate-row .rate-lead { flex: 1; min-width: 0; }
-  .rate-row input { width: 112px; height: 34px; margin: 0; text-align: right; flex: none; }
+  .rate-row .rate-lead { flex: 1; min-width: 0; white-space: nowrap; }
+  .rate-row input { width: 96px; height: 34px; margin: 0; text-align: right; flex: none; }
   .rate-chip { font-size: 11px; font-weight: 700; color: #C2570C; background: #FFF1E0; border-radius: 10px; padding: 2px 8px; flex: none; }
+  .fund-block { padding: 6px 0 10px; border-bottom: 1px solid var(--border); }
+  .fund-block:last-child { border-bottom: none; padding-bottom: 2px; }
+  .fund-cur { font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--text-muted); margin-bottom: 2px; }
+  .fund-sub { color: var(--text-muted); font-weight: 500; font-size: 12px; }
+  .fund-toggle { margin-top: 4px; border: none !important; background: transparent !important; box-shadow: none; height: auto; min-height: 0; padding: 4px 0; font-size: 12.5px; font-weight: 600; color: var(--accent-text); cursor: pointer; }
+  .fund-list { margin-top: 4px; background: var(--surface-2); border-radius: 10px; padding: 4px 10px; }
+  .fund-item { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .fund-item + .fund-item { border-top: 1px solid var(--border); }
+  .fund-item-date { color: var(--text-muted); flex: none; width: 38px; }
+  .fund-item-main { flex: 1; min-width: 0; color: var(--text-primary); }
+  .fund-item-home { color: var(--text-secondary); flex: none; }
+  .rate-calc { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: var(--text-secondary); }
+  .rate-calc .rate-calc-lead { flex: 1; min-width: 0; }
+  .rate-calc input { width: 96px; height: 34px; margin: 0; text-align: right; flex: none; }
+  .rate-row input.kp-active, .rate-calc input.kp-active { border-color: var(--accent); background: var(--accent-bg); }
+  .rate-row input[readonly], .rate-calc input[readonly] { cursor: pointer; }
+  .rate-calc .rate-calc-unit { width: 74px; flex: none; text-align: left; }
+  .rate-calc select { width: 74px; height: 34px; margin: 0; padding: 0 6px; flex: none; }
+  .rate-calc-hint { margin-top: 4px; font-size: 12px; color: var(--text-muted); text-align: right; min-height: 16px; font-variant-numeric: tabular-nums; }
   .rate-btn { height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--accent-text); font-size: 12.5px; font-weight: 600; cursor: pointer; flex: none; }
   .expr-result { font-size: 13px; font-weight: 600; text-align: right; color: var(--accent-text); font-variant-numeric: tabular-nums; }
   .expr-result.bad { color: var(--danger); }
@@ -762,6 +781,10 @@ const APP_TRANSLATIONS = {
     overview_title: 'Tổng quan từng người',
     chart_by_cat: 'Chi tiêu theo loại',
     cash_fund_card: 'Quỹ tiền mặt chung',
+    fund_contributed: 'Đã góp',
+    fund_avg_rate: 'Tỷ giá trung bình',
+    fund_spent: 'Đã chi',
+    fund_exchanges: '{n} lần đổi',
     chart_by_day: 'Chi tiêu theo ngày',
     add_expense_title: 'Thêm chi tiêu',
     edit_expense_title: 'Sửa chi tiêu',
@@ -828,6 +851,12 @@ const APP_TRANSLATIONS = {
     toast_cant_remove_currency: 'Không thể bỏ ngoại tệ đã có chi tiêu:',
     rate_row_label: 'Tỷ giá',
     rate_change: 'Đổi',
+    rate_calc_lead: 'Tính từ số đã đưa',
+    rate_calc_buy: 'Giá mua 1 {c} =',
+    rate_calc_need_buy: 'Nhập giá bạn đã mua {c}',
+    rate_calc_cur: 'Đơn vị đã đưa',
+    rate_calc_need_amount: 'Nhập số tiền nhận được ở trên trước',
+    rate_calc_idle: 'Nhập số đã đưa để đổi lấy {n} {c}',
     rate_ok: 'OK',
     rate_default: 'Mặc định',
     rate_custom_chip: 'riêng',
@@ -1129,6 +1158,10 @@ const APP_TRANSLATIONS = {
     overview_title: 'Per-person overview',
     chart_by_cat: 'Spending by category',
     cash_fund_card: 'Shared cash fund',
+    fund_contributed: 'Contributed',
+    fund_avg_rate: 'Average rate',
+    fund_spent: 'Spent',
+    fund_exchanges: '{n} exchanges',
     chart_by_day: 'Spending by day',
     add_expense_title: 'Add expense',
     edit_expense_title: 'Edit expense',
@@ -1193,6 +1226,12 @@ const APP_TRANSLATIONS = {
     toast_cant_remove_currency: "Can't remove a currency that has expenses:",
     rate_row_label: 'Rate',
     rate_change: 'Change',
+    rate_calc_lead: 'From amount paid',
+    rate_calc_buy: 'Bought 1 {c} at',
+    rate_calc_need_buy: 'Enter the price you bought {c} at',
+    rate_calc_cur: 'Currency paid',
+    rate_calc_need_amount: 'Enter the amount received above first',
+    rate_calc_idle: 'Enter what you paid to get {n} {c}',
     rate_ok: 'OK',
     rate_default: 'Default',
     rate_custom_chip: 'custom',
@@ -2399,6 +2438,13 @@ function fmtSplitNumber(v, decimals) {
   const str = decimals === 0 ? String(Math.round(v)) : String(Math.round(v * 100) / 100);
   return formatAmountDisplay(str);
 }
+// Giá trị số của một ô tỷ giá / số đã đưa / giá mua (cho phép biểu thức như 50+20); 0 nếu chưa hợp lệ
+function numVal(raw) {
+  const v = exprValue(String(raw || ''), 4);
+  return isNaN(v) ? 0 : v;
+}
+// Tên trường expDraft theo ô đang nhập bằng bàn phím
+function numFieldName(which) { return which === 'rate' ? 'rateRaw' : which === 'give' ? 'rateGive' : 'rateBuy'; }
 function amountKeypadHtml(doneInfo) {
   const k = (key, label, cls, extra) => `<button type="button" class="amount-key ${cls || ''}" data-keypad-key="${key}" ${extra || ''}>${label}</button>`;
   const op = (key, label, aria) => k(key, label, 'amount-key-op', `aria-label="${aria}"`);
@@ -2591,19 +2637,78 @@ function isDraftRateCustom(trip) {
   const own = parseFloat(expDraft.rate);
   return own > 0 && Math.abs(own - getTripRate(trip, expDraft.currency)) > 1e-12;
 }
+// Các đơn vị tiền có thể là "tiền đã đưa" khi đổi: các ngoại tệ khác của trip + tiền gốc (VND...)
+function rateGiveOptions(trip) {
+  const home = trip.homeCurrency || 'VND';
+  const others = getTripCurrencyList(trip).map(c => c.code).filter(c => c !== expDraft.currency);
+  return [...others, home];
+}
+// Giá mua của đơn vị "đã đưa" (vd USD mua ở nhà) - KHÁC tỷ giá quẹt thẻ của trip nên nhập riêng và được nhớ theo trip
+function buyRateKey(trip, code) { return 'tripsplit_buyrate_' + trip.trip_id + '_' + code; }
+function loadBuyRate(trip, code) {
+  try { return localStorage.getItem(buyRateKey(trip, code)) || ''; } catch (e) { return ''; }
+}
+function saveBuyRate(trip, code, v) {
+  try { localStorage.setItem(buyRateKey(trip, code), v); } catch (e) { /* bỏ qua */ }
+}
+function rateGiveRate(trip, code) {
+  if (code === (trip.homeCurrency || 'VND')) return 1;
+  const v = numVal(expDraft.rateBuy);
+  return v > 0 ? v : 0;
+}
+// Tính tỷ giá từ "đã đưa X (đơn vị G) để nhận đúng số tiền đang nhập": rate = X * giá(G) / số nhận
+function calcRateFromGive(trip, giveRaw, giveCur) {
+  const give = numVal(giveRaw);
+  const got = parseFloat(expDraft.amount);
+  const buy = rateGiveRate(trip, giveCur);
+  if (!(give > 0) || !(got > 0) || !(buy > 0)) return null;
+  const r = give * buy / got;
+  return r > 0 && isFinite(r) ? parseFloat(r.toFixed(4)) : null;
+}
+function rateCalcHint(trip, cur, giveCur) {
+  const got = parseFloat(expDraft.amount);
+  if (!(got > 0)) return t('rate_calc_need_amount');
+  if (giveCur !== (trip.homeCurrency || 'VND') && !(numVal(expDraft.rateBuy) > 0)) return t('rate_calc_need_buy').replace('{c}', giveCur);
+  const r = calcRateFromGive(trip, expDraft.rateGive, giveCur);
+  if (r === null) return t('rate_calc_idle').replace('{n}', fmtRate(got)).replace('{c}', cur);
+  const home = trip.homeCurrency || 'VND';
+  const gr = rateGiveRate(trip, giveCur);
+  const lhs = giveCur === home ? fmtRate(numVal(expDraft.rateGive)) + ' ' + giveCur
+    : fmtRate(numVal(expDraft.rateGive)) + ' ' + giveCur + ' × ' + fmtRate(gr);
+  return lhs + ' ÷ ' + fmtRate(got) + ' = ' + fmtRate(r);
+}
 function renderRateRow(trip) {
   const cur = expDraft.currency;
   const home = trip.homeCurrency || 'VND';
   const homeSym = home === 'VND' ? 'đ' : currencySymbol(home);
   const custom = isDraftRateCustom(trip);
   if (expDraft.rateEdit) {
+    const giveOpts = rateGiveOptions(trip);
+    const giveCur = giveOpts.includes(expDraft.rateGiveCur) ? expDraft.rateGiveCur : giveOpts[0];
+    const homeCode = trip.homeCurrency || 'VND';
+    if (giveCur !== homeCode && !expDraft.rateBuy) expDraft.rateBuy = loadBuyRate(trip, giveCur);
+    const hint = rateCalcHint(trip, cur, giveCur);
+    const buyRow = giveCur === homeCode ? '' : `
+    <div class="rate-calc">
+      <span class="rate-calc-lead">${t('rate_calc_buy').replace('{c}', escapeHtml(giveCur))}</span>
+      <input id="rateBuyInput" type="text" inputmode="${hasPrecisePointer() ? 'decimal' : 'none'}" ${hasPrecisePointer() ? '' : 'readonly'} class="${numKeypadFor === 'buy' ? 'kp-active' : ''}" placeholder="0" value="${escapeHtml(formatExprDisplay(expDraft.rateBuy || ''))}" aria-label="${t('rate_calc_buy').replace('{c}', escapeHtml(giveCur))}">
+      <span class="rate-calc-unit">${escapeHtml(homeSym)}</span>
+    </div>`;
     return `<div class="rate-row">
       <span class="rate-lead">1 ${escapeHtml(cur)} =</span>
-      <input id="rateInput" type="text" inputmode="decimal" value="${escapeHtml(expDraft.rate)}" aria-label="${t('rate_row_label')}">
+      <input id="rateInput" type="text" inputmode="${hasPrecisePointer() ? 'decimal' : 'none'}" ${hasPrecisePointer() ? '' : 'readonly'} class="${numKeypadFor === 'rate' ? 'kp-active' : ''}" value="${escapeHtml(formatExprDisplay(expDraft.rateRaw ? expDraft.rateRaw : expDraft.rate))}" aria-label="${t('rate_row_label')}">
       <span>${escapeHtml(homeSym)}</span>
       ${custom ? `<button type="button" class="rate-btn" data-rate-reset="1">${t('rate_default')}</button>` : ''}
       <button type="button" class="rate-btn" data-rate-ok="1">${t('rate_ok')}</button>
-    </div>`;
+    </div>
+    <div class="rate-calc">
+      <span class="rate-calc-lead">${t('rate_calc_lead')}</span>
+      <input id="rateGiveInput" type="text" inputmode="${hasPrecisePointer() ? 'decimal' : 'none'}" ${hasPrecisePointer() ? '' : 'readonly'} class="${numKeypadFor === 'give' ? 'kp-active' : ''}" placeholder="0" value="${escapeHtml(formatExprDisplay(expDraft.rateGive || ''))}" aria-label="${t('rate_calc_lead')}">
+      <select id="rateGiveCur" aria-label="${t('rate_calc_cur')}">${giveOpts.map(c => `<option value="${escapeHtml(c)}" ${c === giveCur ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}</select>
+    </div>
+    ${buyRow}
+    <div class="rate-calc-hint" id="rateCalcHint">${escapeHtml(hint)}</div>
+    ${numKeypadFor ? amountKeypadHtml(splitDoneInfo(expDraft[numFieldName(numKeypadFor)], 4)) : ''}`;
   }
   return `<div class="rate-row">
     <span class="rate-lead">${t('rate_row_label')}: 1 ${escapeHtml(cur)} = ${fmtRate(getDraftRate(trip))}${escapeHtml(homeSym)}</span>
@@ -2708,6 +2813,36 @@ function splitCashFundBalance(balances) {
 // vì tiền mặt vật lý trong túi là tiền thật theo từng loại - quy đổi gộp sẽ làm mất
 // thông tin "đang cầm bao nhiêu tờ ngoại tệ thật". Trả về mảng [{ currency, label, remaining }],
 // sắp VNĐ lên đầu rồi đến các ngoại tệ khác.
+// Tổng hợp quỹ chung theo từng ngoại tệ để hiện thẻ "các lần đổi": đã góp, tỷ giá TB, đã chi, còn lại, danh sách từng lần góp
+let fundListOpen = {}; // currency -> đang mở danh sách các lần đổi
+function formatShortDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  return m ? `${m[3]}/${m[2]}` : String(iso || '');
+}
+function computeFundExchangeSummary(expenses) {
+  const by = {};
+  expenses.forEach(e => {
+    if (!e.currency) return;
+    const isFund = e.category === CATEGORY_FUND;
+    const fromFund = e.paidBy === CASH_FUND_NAME && !isFund;
+    if (!isFund && !fromFund) return;
+    const b = by[e.currency] || (by[e.currency] = { currency: e.currency, contributed: 0, contributedHome: 0, spent: 0, items: [] });
+    if (isFund) {
+      b.contributed += e.amount; b.contributedHome += e.amountHome;
+      b.items.push({ id: e.id, date: e.date, time: e.time, by: e.paidBy, amount: e.amount, rate: e.rate, home: e.amountHome });
+    } else { b.spent += e.amount; }
+  });
+  return Object.values(by)
+    .filter(b => b.contributed > 0)
+    .map(b => {
+      b.avgRate = b.contributedHome / b.contributed;
+      b.remaining = b.contributed - b.spent;
+      b.items.sort((x, y) => ((x.date + ' ' + (x.time || '00:00')) < (y.date + ' ' + (y.time || '00:00')) ? -1 : 1));
+      return b;
+    })
+    .sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
 function computeCashFundRemaining(expenses) {
   const byCurrency = {}; // key: '' (VNĐ) hoặc mã ngoại tệ -> { contributed, spent }
   expenses.forEach(exp => {
@@ -3266,9 +3401,10 @@ let tripOrder = [];    // Custom trip order (trip_id array) - persisted in local
 let activeTripId = null;
 let lastRealTripId = null; // trip cụ thể gần nhất đang xem (khác WORKSPACE/HISTORY) - dùng cho bottom nav
 let modal = null;
-let expDraft = { id: null, paidBy: '', amount: '', currency: '', amountInputRaw: '', desc: '', splitWith: [], date: '', time: '', category: '', receiptPreview: null, receiptData: null, receiptMime: null, removeReceipt: false, splitMode: 'equal', splitLocked: {}, rate: '', rateEdit: false, tripId: null, moveNotes: [], moveFromName: '' };
+let expDraft = { id: null, paidBy: '', amount: '', currency: '', amountInputRaw: '', desc: '', splitWith: [], date: '', time: '', category: '', receiptPreview: null, receiptData: null, receiptMime: null, removeReceipt: false, splitMode: 'equal', splitLocked: {}, rate: '', rateEdit: false, rateGive: '', rateGiveCur: '', rateBuy: '', rateRaw: '', tripId: null, moveNotes: [], moveFromName: '' };
 let tripExtraDraft = []; // danh sách ngoại tệ khai báo thêm đang sửa trong form trip: [{code, rate}]
 let splitKeypadFor = null; // tên người đang nhập số tiền riêng bằng bàn phím tùy chỉnh (null = không mở)
+let numKeypadFor = null; // ô tỷ giá đang nhập bằng bàn phím số của app: null | 'rate' | 'give' | 'buy'
 let amountKeypadOpen = false; // bàn phím số tùy chỉnh cho ô Số tiền (thay bàn phím mặc định)
 let memberInput = '';
 let newTripName = '';
@@ -3464,7 +3600,7 @@ let freshRetryDelayMs = 4000;
 // ===== Báo "Có phiên bản mới" của chính app =====
 // APP_BUILD đổi mỗi lần mình gửi bản index.html mới. Service worker lưu bản mới nhất ở nền; app hỏi nó
 // mã phiên bản mới nhất, khác mã đang chạy thì hiện banner để người dùng TỰ bấm cập nhật.
-const APP_BUILD = '20261221-1358';
+const APP_BUILD = '20261221-1653';
 const VERSION_CHECK_MIN_GAP_MS = 5 * 60 * 1000;
 let lastVersionCheckAt = 0;
 let versionBannerBuild = null;     // mã phiên bản mới đang được báo (null = không có)
@@ -3757,7 +3893,28 @@ function getSortedTrips(trips) {
   const newTrips = newestFirst.filter(t => remaining.has(t.trip_id));
   return [...newTrips, ...customOrdered];
 }
+// Tỷ giá trung bình của quỹ chung theo từng ngoại tệ = tổng tiền gốc đã góp (theo tỷ giá từng lần đổi) / tổng ngoại tệ đã góp.
+// Các khoản chi từ quỹ (không có tỷ giá riêng) dùng tỷ giá này để số đã góp và đã tiêu khớp nhau.
+function computeFundAvgRates(trip) {
+  const acc = {};
+  rawExpenses.forEach(e => {
+    if (e.trip_id !== trip.trip_id || e.category !== CATEGORY_FUND) return;
+    const cur = (e.currency || '').toUpperCase();
+    if (!cur) return;
+    const amount = Number(e.amount) || 0;
+    const own = parseFloat(e.rate);
+    const rate = own > 0 ? own : getTripRate(trip, cur);
+    if (!acc[cur]) acc[cur] = { foreign: 0, home: 0 };
+    acc[cur].foreign += amount;
+    acc[cur].home += amount * rate;
+  });
+  const out = {};
+  Object.keys(acc).forEach(c => { if (acc[c].foreign > 0) out[c] = acc[c].home / acc[c].foreign; });
+  return out;
+}
+
 function getExpensesForTrip(trip) {
+  const fundAvg = computeFundAvgRates(trip);
   return rawExpenses
     .filter(e => e.trip_id === trip.trip_id)
     .map(e => {
@@ -3769,7 +3926,9 @@ function getExpensesForTrip(trip) {
       // Tỷ giá riêng của giao dịch (cột rate) ưu tiên; không có thì theo tỷ giá khai báo ở trip cho loại tiền đó.
       const ownRate = parseFloat(e.rate);
       const rateCustom = !!currency && ownRate > 0;
-      const rate = !currency ? 1 : (rateCustom ? ownRate : getTripRate(trip, currency));
+      // Chi từ quỹ chung bằng ngoại tệ đã có góp quỹ: dùng tỷ giá trung bình của quỹ (trừ khi có tỷ giá riêng)
+      const fromFund = !!currency && !rateCustom && e.paid_by === CASH_FUND_NAME && e.category !== CATEGORY_FUND && fundAvg[currency] > 0;
+      const rate = !currency ? 1 : (rateCustom ? ownRate : (fromFund ? fundAvg[currency] : getTripRate(trip, currency)));
       const amountHome = currency ? amount * rate : amount;
       
       let splitWith = parseMembers(e.split_with);
@@ -3802,6 +3961,7 @@ function getExpensesForTrip(trip) {
         amountHome,          // in home currency
         rate,                // tỷ giá đã áp dụng (1 nếu là tiền chính)
         rateCustom,          // true nếu giao dịch có tỷ giá riêng
+        rateFromFund: fromFund, // true nếu dùng tỷ giá trung bình của quỹ chung
         amountVND: amountHome, // legacy alias
         desc: e.desc,
         splitWith: splitWith,
@@ -5188,7 +5348,27 @@ function render() {
       if (hasCashFund) {
         html += `<div class="card">
           <div class="card-head"><span class="card-title">💰 ${t('cash_fund_card')}</span></div>`;
-        cashFundRemaining.forEach(r => {
+        const exchangeSummary = computeFundExchangeSummary(expenses);
+        const exchangedCurrencies = new Set(exchangeSummary.map(x => x.currency));
+        exchangeSummary.forEach(x => {
+          const open = !!fundListOpen[x.currency];
+          const hs = trip.homeCurrency === 'VND' ? 'đ' : currencySymbol(trip.homeCurrency);
+          html += `<div class="fund-block">
+            <div class="fund-cur">${escapeHtml(x.currency)}</div>
+            <div class="balance-row"><span class="balance-name">${t('fund_contributed')}</span><span class="balance-amt">${fmtForeign(x.contributed, x.currency)} <span class="fund-sub">· ${fmtHome(x.contributedHome, trip.homeCurrency)}</span></span></div>
+            <div class="balance-row"><span class="balance-name">${t('fund_avg_rate')}</span><span class="balance-amt">1 ${escapeHtml(x.currency)} = ${fmtRate(x.avgRate)}${escapeHtml(hs)}</span></div>
+            <div class="balance-row"><span class="balance-name">${t('fund_spent')}</span><span class="balance-amt">${fmtForeign(x.spent, x.currency)}</span></div>
+            <div class="balance-row"><span class="balance-name">${t('remaining_label')}</span><span class="balance-amt ${x.remaining >= 0 ? 'balance-pos' : 'balance-neg'}">${fmtForeign(x.remaining, x.currency)}</span></div>
+            <button type="button" class="fund-toggle" data-action="toggleFundList" data-id="${escapeHtml(x.currency)}" aria-expanded="${open}">${open ? '▾' : '▸'} ${t('fund_exchanges').replace('{n}', x.items.length)}</button>
+            ${open ? `<div class="fund-list">${x.items.map(it => `<div class="fund-item">
+              <span class="fund-item-date">${escapeHtml(formatShortDate(it.date))}</span>
+              <span class="fund-item-main">${fmtForeign(it.amount, x.currency)} · ${fmtRate(it.rate)}${escapeHtml(hs)}</span>
+              <span class="fund-item-home">${fmtHome(it.home, trip.homeCurrency)}</span>
+            </div>`).join('')}</div>` : ''}
+          </div>`;
+        });
+        // Các đơn vị còn lại (VND/tiền gốc, hoặc ngoại tệ chỉ có chi mà chưa có góp): giữ dòng "Còn lại" như cũ
+        cashFundRemaining.filter(r => !exchangedCurrencies.has(r.currency)).forEach(r => {
           const cls = r.remaining >= 0 ? 'balance-pos' : 'balance-neg';
           const display = r.currency ? fmtForeign(r.remaining, r.currency) : fmtHome(r.remaining, trip.homeCurrency);
           html += `<div class="balance-row">
@@ -5618,7 +5798,7 @@ function handleAction(e) {
       receiptPreview: null, receiptData: null, receiptMime: null, removeReceipt: false,
       splitMode: 'equal', splitLocked: {}, rate: '', rateEdit: false,
     };
-    modal = 'addExpense'; amountKeypadOpen = false; splitKeypadFor = null; render();
+    modal = 'addExpense'; amountKeypadOpen = false; splitKeypadFor = null; numKeypadFor = null; render();
   }
 
   if (action === 'editExpense') {
@@ -5644,9 +5824,10 @@ function handleAction(e) {
       // Khoản chia riêng: nạp tất cả số tiền đã lưu dưới dạng "đã nhập tay" để mở ra là thấy đúng như lúc lưu
       splitMode: editSplitAmounts ? 'custom' : 'equal', splitLocked: editLocked,
       rate: parseFloat(exp.rate) > 0 ? String(exp.rate) : '', rateEdit: false,
+      rateGive: '', rateGiveCur: '', rateBuy: '', rateRaw: '',
       tripId: exp.trip_id || activeTripId, moveNotes: [], moveFromName: '',
     };
-    modal = 'addExpense'; amountKeypadOpen = false; splitKeypadFor = null; render();
+    modal = 'addExpense'; amountKeypadOpen = false; splitKeypadFor = null; numKeypadFor = null; render();
   }
 
   if (action === 'deleteExpense') {
@@ -5790,6 +5971,8 @@ function buildWorkspaceExportRows() {
     generateSummaryImage(trip, expenses, peopleBalances, settlements, hasCashFund ? cashFundRemaining : null, undefined,
       scope.active ? { viewExpenses: scope.view, viewBalances: scope.viewBalances, filterLabel: scope.label } : undefined);
   }
+
+  if (action === 'toggleFundList') { fundListOpen[id] = !fundListOpen[id]; render(); return; }
 
   if (action === 'exportCsv') {
     const trip = getTripObjects().find(t => t.trip_id === activeTripId);
@@ -6466,13 +6649,34 @@ function renderModal() {
         });
       } else {
         amountInputEl.addEventListener('click', () => {
-          if (!amountKeypadOpen) { amountKeypadOpen = true; splitKeypadFor = null; renderModal(); }
+          if (!amountKeypadOpen) { amountKeypadOpen = true; splitKeypadFor = null; numKeypadFor = null; renderModal(); }
         });
       }
     }
     overlay.querySelectorAll('[data-keypad-key]').forEach(btn => {
       btn.addEventListener('click', () => {
         const key = btn.dataset.keypadKey;
+        if (numKeypadFor) { // đang nhập ô tỷ giá / số đã đưa / giá mua bằng cùng bàn phím này
+          const which = numKeypadFor, fname = numFieldName(which);
+          let nraw = expDraft[fname] || '';
+          if (key === 'done') {
+            if (evalAmountExpr(nraw).error) return;
+            nraw = collapseExpr(nraw, 4);
+            expDraft[fname] = nraw;
+            if (which === 'rate') { expDraft.rate = numVal(nraw) > 0 ? String(numVal(nraw)) : ''; updateAmountFromRaw(); }
+            else recalcFromGive();
+            numKeypadFor = null; renderModal(); return;
+          }
+          nraw = key === 'eq' ? collapseExpr(nraw, 4) : applyKeypadKey(nraw, key);
+          expDraft[fname] = nraw;
+          const el = document.getElementById(which === 'rate' ? 'rateInput' : which === 'give' ? 'rateGiveInput' : 'rateBuyInput');
+          if (el) el.value = formatExprDisplay(nraw);
+          const doneBtn2 = document.getElementById('keypadDone');
+          if (doneBtn2) { const di = splitDoneInfo(nraw, 4); doneBtn2.textContent = di.label || t('keypad_done'); if (di.err) doneBtn2.setAttribute('data-err', '1'); else doneBtn2.removeAttribute('data-err'); }
+          if (which === 'rate') { const v = numVal(nraw); expDraft.rate = v > 0 ? String(v) : ''; updateAmountFromRaw(); }
+          else { if (giveSel) expDraft.rateGiveCur = giveSel.value; recalcFromGive(); }
+          return;
+        }
         const target = splitKeypadFor; // null = ô tổng tiền, ngược lại = tên người đang nhập số riêng
         const decimals = splitDecimalsFor(expDraft.currency, trip.homeCurrency);
         let raw = target ? ((expDraft.splitLocked || {})[target] || '') : (expDraft.amountInputRaw || '');
@@ -6535,7 +6739,7 @@ function renderModal() {
       } else {
         inp.addEventListener('click', () => {
           if (!(parseFloat(expDraft.amount) > 0)) return;
-          if (splitKeypadFor !== m || amountKeypadOpen) { splitKeypadFor = m; amountKeypadOpen = false; renderModal(); }
+          if (splitKeypadFor !== m || amountKeypadOpen) { splitKeypadFor = m; amountKeypadOpen = false; numKeypadFor = null; renderModal(); }
         });
       }
     });
@@ -6549,37 +6753,94 @@ function renderModal() {
       } else if (!isDraftRateCustom(trip)) {
         expDraft.rate = ''; // giống tỷ giá của trip => coi như không chỉnh
       }
-      expDraft.rateEdit = false;
+      expDraft.rateEdit = false; expDraft.rateGive = ''; expDraft.rateRaw = ''; numKeypadFor = null;
       renderModal();
     };
     const rateEditBtn = overlay.querySelector('[data-rate-edit]');
     if (rateEditBtn) rateEditBtn.addEventListener('click', () => {
       expDraft.rateEdit = true;
       if (!(parseFloat(expDraft.rate) > 0)) expDraft.rate = String(getTripRate(trip, expDraft.currency));
+      expDraft.rateRaw = expDraft.rate;
+      if (!hasPrecisePointer()) { numKeypadFor = 'rate'; amountKeypadOpen = false; splitKeypadFor = null; }
       renderModal();
       const ri = document.getElementById('rateInput');
-      if (ri) { ri.focus(); ri.select(); }
+      if (ri && hasPrecisePointer()) { ri.focus(); ri.select(); }
     });
     const rateInputEl = document.getElementById('rateInput');
     if (rateInputEl) {
       rateInputEl.addEventListener('input', e => {
-        let raw = e.target.value.replace(/[^\d.]/g, '');
+        let raw = e.target.value.replace(/,/g, '.').replace(/[^\d.]/g, '');
         const fd = raw.indexOf('.');
         if (fd !== -1) raw = raw.slice(0, fd + 1) + raw.slice(fd + 1).replace(/\./g, '');
         e.target.value = raw;
-        expDraft.rate = raw;
+        expDraft.rate = raw; expDraft.rateRaw = raw;
         updateAmountFromRaw(); // cập nhật "≈" theo tỷ giá đang gõ
       });
       rateInputEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); finishRateEdit(); } });
+      if (!hasPrecisePointer()) rateInputEl.addEventListener('click', () => { if (numKeypadFor !== 'rate' || amountKeypadOpen || splitKeypadFor) { numKeypadFor = 'rate'; amountKeypadOpen = false; splitKeypadFor = null; renderModal(); } });
+    }
+    // Tính tỷ giá từ số tiền đã đưa: cập nhật tại chỗ (không render lại để không mất focus)
+    const giveInput = document.getElementById('rateGiveInput');
+    const giveSel = document.getElementById('rateGiveCur');
+    const buyInput = document.getElementById('rateBuyInput');
+    const cleanNum = (raw) => {
+      raw = raw.replace(/,/g, '.').replace(/[^\d.]/g, ''); // chấp nhận cả dấu phẩy là dấu thập phân
+      const fd = raw.indexOf('.');
+      return fd !== -1 ? raw.slice(0, fd + 1) + raw.slice(fd + 1).replace(/\./g, '') : raw;
+    };
+    // Tính lại từ expDraft.rateGive / rateBuy rồi cập nhật dòng gợi ý + ô tỷ giá
+    const recalcFromGive = () => {
+      const gc = giveSel ? giveSel.value : '';
+      if (parseFloat(expDraft.rateBuy) > 0) saveBuyRate(trip, gc, expDraft.rateBuy); // nhớ cho lần đổi sau
+      const r = calcRateFromGive(trip, expDraft.rateGive, gc);
+      const hintEl = document.getElementById('rateCalcHint');
+      if (hintEl) hintEl.textContent = rateCalcHint(trip, expDraft.currency, gc);
+      if (r !== null) {
+        expDraft.rate = String(r); expDraft.rateRaw = String(r);
+        const ri = document.getElementById('rateInput');
+        if (ri) ri.value = formatExprDisplay(String(r));
+        updateAmountFromRaw();
+      }
+    };
+    if (giveInput && giveSel) {
+      if (hasPrecisePointer()) {
+        const applyGive = () => {
+          const raw = cleanNum(giveInput.value);
+          if (raw !== giveInput.value) giveInput.value = raw;
+          expDraft.rateGive = raw;
+          expDraft.rateGiveCur = giveSel.value;
+          if (buyInput) {
+            const bv = cleanNum(buyInput.value);
+            if (bv !== buyInput.value) buyInput.value = bv;
+            expDraft.rateBuy = bv;
+          }
+          recalcFromGive();
+        };
+        giveInput.addEventListener('input', applyGive);
+        if (buyInput) buyInput.addEventListener('input', applyGive);
+        giveInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); finishRateEdit(); } });
+        if (buyInput) buyInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); finishRateEdit(); } });
+      } else {
+        // Điện thoại: chạm ô thì mở bàn phím số của app
+        giveInput.addEventListener('click', () => { if (numKeypadFor !== 'give' || amountKeypadOpen || splitKeypadFor) { numKeypadFor = 'give'; amountKeypadOpen = false; splitKeypadFor = null; renderModal(); } });
+        if (buyInput) buyInput.addEventListener('click', () => { if (numKeypadFor !== 'buy' || amountKeypadOpen || splitKeypadFor) { numKeypadFor = 'buy'; amountKeypadOpen = false; splitKeypadFor = null; renderModal(); } });
+      }
+      // Đổi đơn vị "đã đưa": dựng lại để hiện/ẩn ô giá mua và nạp giá mua đã nhớ của đơn vị đó
+      giveSel.addEventListener('change', () => {
+        expDraft.rateGiveCur = giveSel.value;
+        expDraft.rateBuy = giveSel.value === (trip.homeCurrency || 'VND') ? '' : loadBuyRate(trip, giveSel.value);
+        if (numKeypadFor === 'buy' && !expDraft.rateBuy && giveSel.value === (trip.homeCurrency || 'VND')) numKeypadFor = 'give';
+        renderModal();
+      });
     }
     const rateOkBtn = overlay.querySelector('[data-rate-ok]');
     if (rateOkBtn) rateOkBtn.addEventListener('click', finishRateEdit);
     const rateResetBtn = overlay.querySelector('[data-rate-reset]');
-    if (rateResetBtn) rateResetBtn.addEventListener('click', () => { expDraft.rate = ''; expDraft.rateEdit = false; renderModal(); });
+    if (rateResetBtn) rateResetBtn.addEventListener('click', () => { expDraft.rate = ''; expDraft.rateRaw = ''; expDraft.rateEdit = false; numKeypadFor = null; renderModal(); });
 
     overlay.querySelectorAll('[data-set-currency]').forEach(el => {
       el.addEventListener('click', () => {
-        if (expDraft.currency !== el.dataset.setCurrency) { expDraft.splitLocked = {}; splitKeypadFor = null; expDraft.rate = ''; expDraft.rateEdit = false; }
+        if (expDraft.currency !== el.dataset.setCurrency) { expDraft.splitLocked = {}; splitKeypadFor = null; expDraft.rate = ''; expDraft.rateRaw = ''; expDraft.rateEdit = false; numKeypadFor = null; }
         expDraft.currency = el.dataset.setCurrency;
         renderModal();
       });
