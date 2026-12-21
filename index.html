@@ -527,6 +527,13 @@
   .split-input { width: 175px; flex: none; text-align: right; font-variant-numeric: tabular-nums; }
   .split-input::placeholder { color: var(--text-muted); opacity: .75; }
   .split-input:disabled { opacity: .5; }
+  .move-trip-field { margin-bottom: 12px; }
+  .move-trip-field.moved select { border-color: #E8A04C; background: #FFFBF4; }
+  .move-note { margin-top: 8px; padding: 9px 12px; background: #FFF6EA; border-radius: 10px; font-size: 12.5px; line-height: 1.45; color: #8A5A1E; animation: move-note-in 0.18s ease-out; }
+  .move-note-head { font-weight: 600; }
+  .move-note-item { margin-top: 3px; padding-left: 12px; position: relative; }
+  .move-note-item::before { content: ''; position: absolute; left: 2px; top: 0.62em; width: 4px; height: 4px; border-radius: 50%; background: #D9822B; }
+  @keyframes move-note-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
   .split-summary { font-size: 13px; font-weight: 600; text-align: right; margin-top: 4px; min-height: 18px; }
   .split-summary.ok { color: var(--success, #1E8E5A); }
   .split-summary.bad { color: var(--danger); }
@@ -758,6 +765,16 @@ const APP_TRANSLATIONS = {
     chart_by_day: 'Chi tiêu theo ngày',
     add_expense_title: 'Thêm chi tiêu',
     edit_expense_title: 'Sửa chi tiêu',
+    move_trip_label: 'Trip',
+    move_pick_payer: 'Chọn người trả',
+    move_diff_home: 'khác tiền tệ gốc',
+    move_note_head: 'Chuyển sang "{b}"',
+    move_note_payer: 'Chọn lại người trả ("{n}" không thuộc trip này)',
+    move_note_split: 'Bỏ khỏi phần chia: {n}',
+    move_note_currency: 'Trip này không có {c}, dùng tiền gốc',
+    toast_moved_trip: 'Đã chuyển sang "{b}"',
+    act_moved_expense: 'Chuyển chi tiêu',
+    act_moved_from: 'từ',
     paid_by_label: 'Ai trả',
     date_label: 'Ngày',
     time_label: 'Giờ',
@@ -1115,6 +1132,16 @@ const APP_TRANSLATIONS = {
     chart_by_day: 'Spending by day',
     add_expense_title: 'Add expense',
     edit_expense_title: 'Edit expense',
+    move_trip_label: 'Trip',
+    move_pick_payer: 'Select payer',
+    move_diff_home: 'different home currency',
+    move_note_head: 'Moving to "{b}"',
+    move_note_payer: 'Pick the payer again ("{n}" is not in this trip)',
+    move_note_split: 'Removed from split: {n}',
+    move_note_currency: 'This trip has no {c}, using home currency',
+    toast_moved_trip: 'Moved to "{b}"',
+    act_moved_expense: 'Moved expense',
+    act_moved_from: 'from',
     paid_by_label: 'Paid by',
     date_label: 'Date',
     time_label: 'Time',
@@ -2494,6 +2521,71 @@ function getDraftRate(trip) {
   const own = parseFloat(expDraft.rate);
   return own > 0 ? own : getTripRate(trip, expDraft.currency);
 }
+// Trip mà form chi tiêu đang thao tác: khi sửa có thể được chuyển sang trip khác (expDraft.tripId)
+function getDraftTrip() {
+  const id = (expDraft && expDraft.tripId) || activeTripId;
+  return getTripObjects().find(t => t.trip_id === id);
+}
+// Đổi trip trong form sửa: giữ nguyên những gì còn hợp lệ ở trip mới, bỏ phần không khớp và ghi chú lại để báo người dùng
+function applyDraftTripMove(newTripId) {
+  const from = getTripObjects().find(t => t.trip_id === (expDraft.tripId || activeTripId));
+  const to = getTripObjects().find(t => t.trip_id === newTripId);
+  if (!to || (from && from.trip_id === to.trip_id)) return;
+  const notes = [];
+  const members = to.members;
+  const dropped = [];
+  if (expDraft.paidBy && expDraft.paidBy !== CASH_FUND_NAME && !members.includes(expDraft.paidBy)) {
+    notes.push({ k: 'payer', name: expDraft.paidBy });
+    expDraft.paidBy = '';
+  }
+  expDraft.splitWith.forEach(m => { if (!members.includes(m)) dropped.push(m); });
+  if (dropped.length) {
+    expDraft.splitWith = expDraft.splitWith.filter(m => members.includes(m));
+    if (expDraft.splitLocked) dropped.forEach(m => { delete expDraft.splitLocked[m]; });
+    notes.push({ k: 'split', names: dropped });
+  }
+  if (expDraft.currency) {
+    const codes = getTripCurrencyList(to).map(c => c.code);
+    if (!codes.includes(expDraft.currency)) {
+      notes.push({ k: 'currency', code: expDraft.currency });
+      expDraft.currency = ''; expDraft.rate = ''; expDraft.rateEdit = false;
+    }
+  }
+  expDraft.tripId = newTripId;
+  expDraft.moveNotes = notes;
+  expDraft.moveFromName = from ? from.name : '';
+}
+function isDraftTripMoved() {
+  return !!(expDraft.id && expDraft.tripId && expDraft.tripId !== activeTripId);
+}
+function renderMoveTripField(trip) {
+  if (!expDraft.id || TRIP_SHARE_TOKEN) return '';
+  const all = getTripObjects().filter(t => !t.archived || t.trip_id === activeTripId);
+  if (all.length < 2) return '';
+  const cur = getTripObjects().find(t => t.trip_id === activeTripId);
+  const moved = isDraftTripMoved();
+  const opts = all.map(tr => {
+    const sameHome = !cur || tr.homeCurrency === cur.homeCurrency;
+    const sel = tr.trip_id === (expDraft.tripId || activeTripId);
+    return `<option value="${escapeHtml(tr.trip_id)}" ${sel ? 'selected' : ''} ${sameHome ? '' : 'disabled'}>${escapeHtml(tr.name)}${sameHome ? '' : ' · ' + t('move_diff_home')}</option>`;
+  }).join('');
+  const notes = (expDraft.moveNotes || []).map(n => {
+    if (n.k === 'payer') return t('move_note_payer').replace('{n}', escapeHtml(n.name));
+    if (n.k === 'split') return t('move_note_split').replace('{n}', n.names.map(escapeHtml).join(', '));
+    if (n.k === 'currency') return t('move_note_currency').replace('{c}', escapeHtml(n.code));
+    return '';
+  });
+  return `
+      <div class="field move-trip-field ${moved ? 'moved' : ''}">
+        <label>${formIconTrip()} ${t('move_trip_label')}</label>
+        <select id="moveTripSelect">${opts}</select>
+        ${moved ? `<div class="move-note">
+          <div class="move-note-head">${t('move_note_head').replace('{a}', escapeHtml(expDraft.moveFromName || '')).replace('{b}', escapeHtml(trip.name))}</div>
+          ${notes.map(x => `<div class="move-note-item">${x}</div>`).join('')}
+        </div>` : ''}
+      </div>`;
+}
+
 function isDraftRateCustom(trip) {
   if (!expDraft.currency) return false;
   const own = parseFloat(expDraft.rate);
@@ -2791,6 +2883,9 @@ function formatActivityEntry(entry) {
       }
       return { icon: '🧾', text: `${t('act_added_expense')} "${desc}"${amountStr ? ' — ' + amountStr : ''} (${tripName})` };
     case 'editExpense':
+      if (meta.fromTripName) {
+        return { icon: '↪️', text: `${t('act_moved_expense')} "${desc}"${amountStr ? ' — ' + amountStr : ''} ${t('act_moved_from')} "${escapeHtml(meta.fromTripName)}" → "${tripName}"` };
+      }
       return { icon: '✏️', text: `${t('act_edited_expense')} "${desc}"${amountStr ? ' — ' + amountStr : ''} (${tripName})` };
     case 'deleteExpense':
       return {
@@ -3171,7 +3266,7 @@ let tripOrder = [];    // Custom trip order (trip_id array) - persisted in local
 let activeTripId = null;
 let lastRealTripId = null; // trip cụ thể gần nhất đang xem (khác WORKSPACE/HISTORY) - dùng cho bottom nav
 let modal = null;
-let expDraft = { id: null, paidBy: '', amount: '', currency: '', amountInputRaw: '', desc: '', splitWith: [], date: '', time: '', category: '', receiptPreview: null, receiptData: null, receiptMime: null, removeReceipt: false, splitMode: 'equal', splitLocked: {}, rate: '', rateEdit: false };
+let expDraft = { id: null, paidBy: '', amount: '', currency: '', amountInputRaw: '', desc: '', splitWith: [], date: '', time: '', category: '', receiptPreview: null, receiptData: null, receiptMime: null, removeReceipt: false, splitMode: 'equal', splitLocked: {}, rate: '', rateEdit: false, tripId: null, moveNotes: [], moveFromName: '' };
 let tripExtraDraft = []; // danh sách ngoại tệ khai báo thêm đang sửa trong form trip: [{code, rate}]
 let splitKeypadFor = null; // tên người đang nhập số tiền riêng bằng bàn phím tùy chỉnh (null = không mở)
 let amountKeypadOpen = false; // bàn phím số tùy chỉnh cho ô Số tiền (thay bàn phím mặc định)
@@ -3369,7 +3464,7 @@ let freshRetryDelayMs = 4000;
 // ===== Báo "Có phiên bản mới" của chính app =====
 // APP_BUILD đổi mỗi lần mình gửi bản index.html mới. Service worker lưu bản mới nhất ở nền; app hỏi nó
 // mã phiên bản mới nhất, khác mã đang chạy thì hiện banner để người dùng TỰ bấm cập nhật.
-const APP_BUILD = '20261216-1713';
+const APP_BUILD = '20261221-1358';
 const VERSION_CHECK_MIN_GAP_MS = 5 * 60 * 1000;
 let lastVersionCheckAt = 0;
 let versionBannerBuild = null;     // mã phiên bản mới đang được báo (null = không có)
@@ -4115,6 +4210,9 @@ function helpIconShare() {
 // cách nét mảnh, 1 màu (currentColor) với icon header đã có sẵn cho đồng bộ.
 function formIconUser() {
   return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:1px;"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c0-4.2 3.1-6.5 7-6.5s7 2.3 7 6.5"/></svg>`;
+}
+function formIconTrip() {
+  return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:1px;"><path d="M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21Z"/><circle cx="12" cy="10.5" r="2.4"/></svg>`;
 }
 function formIconTag() {
   return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle; margin-right:1px;"><path d="M20.5 12.8 12.8 20.5a1.5 1.5 0 0 1-2.1 0l-7.2-7.2a1.5 1.5 0 0 1-.4-1V3.5A1.5 1.5 0 0 1 4.6 2h8.8c.4 0 .8.2 1 .4l7.2 7.2a1.5 1.5 0 0 1 0 2.1Z"/><circle cx="7.3" cy="7.3" r="1.3" fill="currentColor" stroke="none"/></svg>`;
@@ -5546,6 +5644,7 @@ function handleAction(e) {
       // Khoản chia riêng: nạp tất cả số tiền đã lưu dưới dạng "đã nhập tay" để mở ra là thấy đúng như lúc lưu
       splitMode: editSplitAmounts ? 'custom' : 'equal', splitLocked: editLocked,
       rate: parseFloat(exp.rate) > 0 ? String(exp.rate) : '', rateEdit: false,
+      tripId: exp.trip_id || activeTripId, moveNotes: [], moveFromName: '',
     };
     modal = 'addExpense'; amountKeypadOpen = false; splitKeypadFor = null; render();
   }
@@ -6041,7 +6140,7 @@ function renderModal() {
   }
 
   if (modal === 'addExpense') {
-    const trip = getTripObjects().find(t => t.trip_id === activeTripId);
+    const trip = getDraftTrip();
     const isEditing = !!expDraft.id;
     const currencyChoices = getTripCurrencyList(trip).map(c => c.code);
     if (expDraft.currency && !currencyChoices.includes(expDraft.currency)) currencyChoices.push(expDraft.currency); // giao dịch cũ dùng mã không còn khai báo
@@ -6064,10 +6163,12 @@ function renderModal() {
           <button type="button" data-set-expense-tab="payment" style="flex:1; border:none; border-radius:999px; padding:8px 6px; font-size:12.5px; font-weight:600; cursor:pointer; ${currentTab === CATEGORY_PAYMENT ? 'background:var(--surface); box-shadow:0 2px 6px rgba(26,26,46,0.18); color:var(--accent-text); animation:tab-pop 0.15s ease-out;' : 'background:none; color:var(--text-secondary);'}">${t('tab_payment')}</button>
         </div>
       </div>
+      ${renderMoveTripField(trip)}
       <div class="row" style="gap:8px;">
         <div class="field" style="flex:${currentTab === CATEGORY_EXPENSE_TAB ? '1.1' : '1'};">
           <label>${formIconUser()} ${t('paid_by_label')}</label>
           <select id="paidBySelect">
+            ${expDraft.paidBy ? '' : `<option value="" selected disabled>${t('move_pick_payer')}</option>`}
             ${trip.members.map(m => `<option value="${escapeHtml(m)}" ${m === expDraft.paidBy ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
             <option value="${CASH_FUND_NAME}" ${expDraft.paidBy === CASH_FUND_NAME ? 'selected' : ''}>${t('cash_fund_payer_option')}</option>
           </select>
@@ -6253,7 +6354,9 @@ function renderModal() {
     inp.select();
   }
   if (modal === 'addExpense') {
-    const trip = getTripObjects().find(t => t.trip_id === activeTripId);
+    const trip = getDraftTrip();
+    const moveSel = document.getElementById('moveTripSelect');
+    if (moveSel) moveSel.addEventListener('change', e => { applyDraftTripMove(e.target.value); renderModal(); });
     document.getElementById('paidBySelect').addEventListener('change', e => {
       expDraft.paidBy = e.target.value;
       // Nếu người vừa chọn làm "Ai trả" đang có trong danh sách "Người nhận" đã
@@ -7470,12 +7573,14 @@ window.app = {
     const isFund = expDraft.category === CATEGORY_FUND;
     // Khoản góp quỹ chỉ cộng cho người góp, không chia cho ai khác -
     // tận dụng cơ chế splitWith sẵn có bằng cách gán đúng 1 người là chính họ.
-    const tripForRate = getTripObjects().find(t => t.trip_id === activeTripId);
+    const tripForRate = getDraftTrip();
+    const movedToTrip = isEditing && isDraftTripMoved() ? expDraft.tripId : null;
+    const movedFromTrip = movedToTrip ? activeTripId : null;
     const rateToSave = (tripForRate && isDraftRateCustom(tripForRate)) ? parseFloat(expDraft.rate) : '';
     let splitWith = isFund ? [] : expDraft.splitWith;
     let splitAmountsJson = '';
     if (!isFund && !isPayment && expDraft.splitMode === 'custom') {
-      const trip = getTripObjects().find(t => t.trip_id === activeTripId);
+      const trip = getDraftTrip();
       const st = calcDraftSplit(trip);
       if (st.members.length === 0) { modal = 'addExpense'; showToast(t('split_err_pick')); renderModal(); return; }
       if (!st.res.ok) { modal = 'addExpense'; showToast(t('split_err_mismatch')); renderModal(); return; }
@@ -7487,7 +7592,7 @@ window.app = {
     }
     const expenseData = {
       expense_id: isEditing ? expDraft.id : uid(),
-      trip_id: activeTripId,
+      trip_id: movedToTrip || activeTripId,
       paid_by: expDraft.paidBy,
       amount: amt,
       currency: expDraft.currency || '',
@@ -7523,8 +7628,12 @@ window.app = {
           const idx = rawExpenses.findIndex(e => e.expense_id === expDraft.id);
           if (idx !== -1) rawExpenses[idx] = localExpenseData;
         },
-        () => apiPost({ action: 'editExpense', ...expenseData, ...networkExtra })
+        () => apiPost({ action: 'editExpense', ...expenseData, ...networkExtra, ...(movedFromTrip ? { move_from_trip_id: movedFromTrip } : {}) })
       );
+      if (movedToTrip) {
+        const dest = getTripObjects().find(t => t.trip_id === movedToTrip);
+        showToast(t('toast_moved_trip').replace('{b}', dest ? dest.name : ''));
+      }
     } else {
       withSaving(
         () => { rawExpenses.push(localExpenseData); },
